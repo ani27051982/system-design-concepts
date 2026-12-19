@@ -10,12 +10,18 @@ permissions:
 
 jobs:
   python:
-    runs-on: ubuntu-latest
+    # Python 3.9 builds are not published for the newest Ubuntu runner, so 3.9 runs on 24.04.
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: write
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.12"]
+        include:
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          - python-version: "3.12"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -102,16 +108,17 @@ jobs:
           REDIS_URL: redis://localhost:6379/0
           POSTGRES_DSN: postgresql://app:app@localhost:5432/app
           KAFKA_BOOTSTRAP: localhost:9092
-        run: pytest -q -rs --cov=ratelimiter --cov=lock --cov=outbox --cov-branch --cov-report=term-missing --cov-report=xml
-      - name: Fail if any integration test was skipped
-        working-directory: distributed
-        env:
-          REDIS_URL: redis://localhost:6379/0
-          POSTGRES_DSN: postgresql://app:app@localhost:5432/app
-          KAFKA_BOOTSTRAP: localhost:9092
+        run: pytest -q -rs --cov=ratelimiter --cov=lock --cov=outbox --cov-branch --cov-report=term-missing --cov-report=xml --junitxml=results.xml
+      - name: Fail if any test was skipped (all 41, integration included, must run)
         run: |
-          out=$(pytest -q -m integration -p no:cacheprovider 2>&1); echo "$out"
-          echo "$out" | grep -q "7 passed" && ! echo "$out" | grep -q "skipped"
+          python3 - <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          r = ET.parse("distributed/results.xml").getroot()
+          s = r if r.tag == "testsuite" else r.find("testsuite")
+          tests, skipped = int(s.get("tests")), int(s.get("skipped"))
+          print(f"{tests} tests, {skipped} skipped")
+          sys.exit(1 if skipped or tests < 41 else 0)
+          PY
       - name: Coverage gate (90%) and badge
         run: python3 .github/scripts/coverage_badge.py --report distributed/coverage.xml --name distributed --label "distributed coverage" --fail-under 90
       - name: Service logs on failure
