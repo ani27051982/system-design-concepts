@@ -1,0 +1,8 @@
+flowchart LR
+    C["Clients"] --> LB["Load balancer"]
+    HC["Health check"] -.->|"probe"| B1
+    HC -.->|"probe"| B2
+    HC -.->|"probe"| B3
+    LB --> B1["Backend A (healthy)"]
+    LB --> B2["Backend B (healthy)"]
+    LB -.->|"skipped"| B3["Backend C (down)"]

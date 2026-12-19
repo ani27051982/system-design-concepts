@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PubSub.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">PubSub.java</span></div><h1>PubSub.java</h1><pre class="source lang-java linenums">import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Pub/Sub topic with partitions and consumer groups.
+ * Keys are hashed to a partition so one key stays in one partition, in order;
+ * each consumer group keeps its own offsets.
+ *
+ * Production note: use a durable replicated log (Kafka, Pulsar), persist
+ * offsets, rebalance partitions among group members, add retention.
+ */
+<span class="fc" id="L16">public class PubSub {</span>
+    public static final class Message {
+        public final int partition;
+        public final long offset;
+        public final String key;
+        public final String value;
+
+<span class="fc" id="L23">        Message(int partition, long offset, String key, String value) {</span>
+<span class="fc" id="L24">            this.partition = partition;</span>
+<span class="fc" id="L25">            this.offset = offset;</span>
+<span class="fc" id="L26">            this.key = key;</span>
+<span class="fc" id="L27">            this.value = value;</span>
+<span class="fc" id="L28">        }</span>
+    }
+
+    public static final class Topic {
+<span class="fc" id="L32">        private final List&lt;List&lt;Message&gt;&gt; logs = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L33">        private final Map&lt;String, int[]&gt; offsets = new HashMap&lt;&gt;();</span>
+
+<span class="fc" id="L35">        public Topic(int partitions) {</span>
+<span class="fc bfc" id="L36" title="All 2 branches covered.">            if (partitions &lt; 1) throw new IllegalArgumentException(&quot;partitions must be &gt;= 1&quot;);</span>
+<span class="fc bfc" id="L37" title="All 2 branches covered.">            for (int i = 0; i &lt; partitions; i++) logs.add(new ArrayList&lt;&gt;());</span>
+<span class="fc" id="L38">        }</span>
+
+<span class="fc" id="L40">        public int numPartitions() { return logs.size(); }</span>
+
+        static long stableHash(String key) {
+<span class="fc" id="L43">            return digestHash(&quot;MD5&quot;, key);</span>
+        }
+
+        static long digestHash(String algorithm, String key) {
+            try {
+<span class="fc" id="L48">                byte[] d = MessageDigest.getInstance(algorithm).digest(key.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L49">                long h = 0;</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">                for (int i = 0; i &lt; 8; i++) h = (h &lt;&lt; 8) | (d[i] &amp; 0xffL);</span>
+<span class="fc" id="L51">                return h;</span>
+<span class="fc" id="L52">            } catch (java.security.NoSuchAlgorithmException e) {</span>
+<span class="fc" id="L53">                throw new IllegalStateException(e);</span>
+            }
+        }
+
+        public int partitionFor(String key) {
+<span class="fc" id="L58">            return (int) Long.remainderUnsigned(stableHash(key), logs.size());</span>
+        }
+
+        public Message publish(String key, String value) {
+<span class="fc" id="L62">            int p = partitionFor(key);</span>
+<span class="fc" id="L63">            Message m = new Message(p, logs.get(p).size(), key, value);</span>
+<span class="fc" id="L64">            logs.get(p).add(m);</span>
+<span class="fc" id="L65">            return m;</span>
+        }
+
+<span class="fc" id="L68">        public List&lt;Message&gt; log(int partition) { return new ArrayList&lt;&gt;(logs.get(partition)); }</span>
+
+        private int[] group(String g) {
+<span class="fc" id="L71">            return offsets.computeIfAbsent(g, k -&gt; new int[logs.size()]);</span>
+        }
+
+        private void checkPartition(int partition) {
+<span class="fc bfc" id="L75" title="All 4 branches covered.">            if (partition &lt; 0 || partition &gt;= logs.size()) throw new IndexOutOfBoundsException(&quot;no such partition&quot;);</span>
+<span class="fc" id="L76">        }</span>
+
+        /** Read from the group's position without committing. */
+        public List&lt;Message&gt; poll(String group, int partition, int max) {
+<span class="fc" id="L80">            checkPartition(partition);</span>
+<span class="fc" id="L81">            List&lt;Message&gt; log = logs.get(partition);</span>
+<span class="fc" id="L82">            int start = group(group)[partition];</span>
+<span class="fc" id="L83">            return new ArrayList&lt;&gt;(log.subList(start, Math.min(log.size(), start + max)));</span>
+        }
+
+        public void commit(String group, int partition, int nextOffset) {
+<span class="fc" id="L87">            checkPartition(partition);</span>
+<span class="fc bfc" id="L88" title="All 4 branches covered.">            if (nextOffset &lt; 0 || nextOffset &gt; logs.get(partition).size()) {</span>
+<span class="fc" id="L89">                throw new IllegalArgumentException(&quot;offset out of range&quot;);</span>
+            }
+<span class="fc" id="L91">            group(group)[partition] = nextOffset;</span>
+<span class="fc" id="L92">        }</span>
+
+        /** Poll and commit in one step. */
+        public List&lt;Message&gt; consume(String group, int partition, int max) {
+<span class="fc" id="L96">            List&lt;Message&gt; msgs = poll(group, partition, max);</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">            if (!msgs.isEmpty()) commit(group, partition, (int) msgs.get(msgs.size() - 1).offset + 1);</span>
+<span class="fc" id="L98">            return msgs;</span>
+        }
+
+<span class="fc" id="L101">        public int committed(String group, int partition) { return group(group)[partition]; }</span>
+
+        public int lag(String group) {
+<span class="fc" id="L104">            int[] offs = group(group);</span>
+<span class="fc" id="L105">            int total = 0;</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">            for (int i = 0; i &lt; logs.size(); i++) total += logs.get(i).size() - offs[i];</span>
+<span class="fc" id="L107">            return total;</span>
+        }
+    }
+
+    static void check(boolean ok) {
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L113">            throw new IllegalStateException(&quot;self-check failed&quot;);</span>
+        }
+<span class="fc" id="L115">    }</span>
+
+    static void checkAll(Object... pairs) {
+<span class="fc" id="L118">        boolean ok = true;</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">        for (int i = 0; i &lt; pairs.length; i += 2) {</span>
+<span class="fc" id="L120">            ok &amp;= java.util.Objects.equals(pairs[i], pairs[i + 1]);</span>
+        }
+<span class="fc" id="L122">        check(ok);</span>
+<span class="fc" id="L123">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L126">        Topic t = new Topic(3);</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        for (int i = 0; i &lt; 6; i++) t.publish(&quot;user-1&quot;, &quot;e&quot; + i);</span>
+<span class="fc" id="L128">        int p = t.partitionFor(&quot;user-1&quot;);</span>
+<span class="fc" id="L129">        checkAll(6, t.consume(&quot;a&quot;, p, 10).size(), 6, t.lag(&quot;b&quot;));</span>
+<span class="fc" id="L130">        System.out.println(&quot;PubSub ok&quot;);</span>
+<span class="fc" id="L131">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

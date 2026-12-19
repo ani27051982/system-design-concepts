@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BlobStorageUploads.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">BlobStorageUploads.java</span></div><h1>BlobStorageUploads.java</h1><pre class="source lang-java linenums">import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.util.*;
+import java.util.function.LongSupplier;
+
+/**
+ * Object store with HMAC signed URLs and resumable multipart uploads.
+ * Production note: secret in a KMS with rotation, sign more fields (content
+ * type, size), durable parts/metadata, expire abandoned uploads.
+ */
+public class BlobStorageUploads {
+    private BlobStorageUploads() {}
+
+    public static class AccessDenied extends RuntimeException {
+<span class="fc" id="L17">        public AccessDenied(String m) { super(m); }</span>
+    }
+
+    public static class ChecksumMismatch extends RuntimeException {
+<span class="fc" id="L21">        public ChecksumMismatch(String m) { super(m); }</span>
+    }
+
+    public static class IncompleteUpload extends RuntimeException {
+<span class="fc" id="L25">        public IncompleteUpload(String m) { super(m); }</span>
+    }
+
+    public static class SignedUrl {
+        public final String key; public final long expires; public final String sig;
+<span class="fc" id="L30">        public SignedUrl(String key, long expires, String sig) { this.key = key; this.expires = expires; this.sig = sig; }</span>
+    }
+
+    static String hex(byte[] b) {
+<span class="fc" id="L34">        StringBuilder sb = new StringBuilder();</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        for (byte x : b) sb.append(String.format(&quot;%02x&quot;, x));</span>
+<span class="fc" id="L36">        return sb.toString();</span>
+    }
+
+    public static String sha256Hex(byte[] data) {
+        try {
+<span class="fc" id="L41">            return hex(MessageDigest.getInstance(&quot;SHA-256&quot;).digest(data));</span>
+<span class="fc" id="L42">        } catch (Exception e) { throw new IllegalStateException(e); }</span>
+    }
+
+<span class="fc" id="L45">    static class Upload {</span>
+<span class="fc" id="L46">        String key; int total; Map&lt;Integer, byte[]&gt; parts = new TreeMap&lt;&gt;();</span>
+    }
+
+    public static class ObjectStore {
+        private final byte[] secret; private final LongSupplier clockSeconds;
+<span class="fc" id="L51">        public final Map&lt;String, byte[]&gt; objects = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L52">        private final Map&lt;String, Upload&gt; uploads = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L53">        private int nextUpload = 1;</span>
+
+<span class="fc" id="L55">        public ObjectStore(byte[] secret, LongSupplier clockSeconds) {</span>
+<span class="fc" id="L56">            this.secret = secret; this.clockSeconds = clockSeconds;</span>
+<span class="fc" id="L57">        }</span>
+
+        private String sig(String method, String key, long expires) {
+            try {
+<span class="fc" id="L61">                Mac mac = Mac.getInstance(&quot;HmacSHA256&quot;);</span>
+<span class="fc" id="L62">                mac.init(new SecretKeySpec(secret, &quot;HmacSHA256&quot;));</span>
+<span class="fc" id="L63">                return hex(mac.doFinal((method + &quot;\n&quot; + key + &quot;\n&quot; + expires).getBytes(StandardCharsets.UTF_8)));</span>
+<span class="fc" id="L64">            } catch (Exception e) { throw new IllegalStateException(e); }</span>
+        }
+
+        public SignedUrl signUrl(String method, String key, long ttlSeconds) {
+<span class="fc" id="L68">            long exp = clockSeconds.getAsLong() + ttlSeconds;</span>
+<span class="fc" id="L69">            return new SignedUrl(key, exp, sig(method, key, exp));</span>
+        }
+
+        private String verify(String method, SignedUrl u) {
+<span class="fc" id="L73">            boolean ok = MessageDigest.isEqual(u.sig.getBytes(StandardCharsets.UTF_8),</span>
+<span class="fc" id="L74">                    sig(method, u.key, u.expires).getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">            if (!ok) throw new AccessDenied(&quot;bad signature&quot;);</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">            if (clockSeconds.getAsLong() &gt;= u.expires) throw new AccessDenied(&quot;url expired&quot;);</span>
+<span class="fc" id="L77">            return u.key;</span>
+        }
+
+<span class="fc" id="L80">        public void put(SignedUrl u, byte[] data) { objects.put(verify(&quot;PUT&quot;, u), data); }</span>
+
+        public byte[] get(SignedUrl u) {
+<span class="fc" id="L83">            String k = verify(&quot;GET&quot;, u);</span>
+<span class="fc" id="L84">            byte[] d = objects.get(k);</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">            if (d == null) throw new NoSuchElementException(k);</span>
+<span class="fc" id="L86">            return d;</span>
+        }
+
+        public String initiate(String key, int totalParts) {
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            if (totalParts &lt; 1) throw new IllegalArgumentException(&quot;totalParts must be &gt;= 1&quot;);</span>
+<span class="fc" id="L91">            String id = &quot;up-&quot; + nextUpload++;</span>
+<span class="fc" id="L92">            Upload up = new Upload();</span>
+<span class="fc" id="L93">            up.key = key; up.total = totalParts;</span>
+<span class="fc" id="L94">            uploads.put(id, up);</span>
+<span class="fc" id="L95">            return id;</span>
+        }
+
+        public void uploadPart(String id, int number, byte[] data, String checksum) {
+<span class="fc" id="L99">            Upload up = uploads.get(id);</span>
+<span class="fc bfc" id="L100" title="All 4 branches covered.">            if (number &lt; 1 || number &gt; up.total) throw new IllegalArgumentException(&quot;part number out of range&quot;);</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">            if (!sha256Hex(data).equals(checksum)) throw new ChecksumMismatch(&quot;part &quot; + number + &quot; corrupted&quot;);</span>
+<span class="fc" id="L102">            up.parts.put(number, data);</span>
+<span class="fc" id="L103">        }</span>
+
+        public List&lt;Integer&gt; missingParts(String id) {
+<span class="fc" id="L106">            Upload up = uploads.get(id);</span>
+<span class="fc" id="L107">            List&lt;Integer&gt; r = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L108" title="All 4 branches covered.">            for (int n = 1; n &lt;= up.total; n++) if (!up.parts.containsKey(n)) r.add(n);</span>
+<span class="fc" id="L109">            return r;</span>
+        }
+
+        public String complete(String id) {
+<span class="fc" id="L113">            Upload up = uploads.get(id);</span>
+<span class="fc" id="L114">            List&lt;Integer&gt; missing = missingParts(id);</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">            if (!missing.isEmpty()) throw new IncompleteUpload(&quot;missing parts &quot; + missing);</span>
+<span class="fc" id="L116">            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">            for (byte[] p : up.parts.values()) out.write(p, 0, p.length);</span>
+<span class="fc" id="L118">            byte[] body = out.toByteArray();</span>
+<span class="fc" id="L119">            objects.put(up.key, body);</span>
+<span class="fc" id="L120">            uploads.remove(id);</span>
+<span class="fc" id="L121">            return sha256Hex(body);</span>
+        }
+    }
+
+    public static List&lt;byte[]&gt; splitChunks(byte[] data, int size) {
+<span class="fc" id="L126">        List&lt;byte[]&gt; r = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        for (int i = 0; i &lt; data.length; i += size) r.add(Arrays.copyOfRange(data, i, Math.min(data.length, i + size)));</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        if (r.isEmpty()) r.add(new byte[0]);</span>
+<span class="fc" id="L129">        return r;</span>
+    }
+
+    /** Client side: ask what is missing and send only that. Returns part numbers sent. */
+    public static List&lt;Integer&gt; uploadResumable(ObjectStore store, String id, List&lt;byte[]&gt; chunks) {
+<span class="fc" id="L134">        List&lt;Integer&gt; sent = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L135" title="All 2 branches covered.">        for (int n : store.missingParts(id)) {</span>
+<span class="fc" id="L136">            byte[] c = chunks.get(n - 1);</span>
+<span class="fc" id="L137">            store.uploadPart(id, n, c, sha256Hex(c));</span>
+<span class="fc" id="L138">            sent.add(n);</span>
+<span class="fc" id="L139">        }</span>
+<span class="fc" id="L140">        return sent;</span>
+    }
+
+    static void check(boolean ok) {
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        if (!ok) throw new AssertionError(&quot;self-check failed&quot;);</span>
+<span class="fc" id="L145">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L148">        ObjectStore s = new ObjectStore(&quot;secret&quot;.getBytes(StandardCharsets.UTF_8), () -&gt; 1000L);</span>
+<span class="fc" id="L149">        s.put(s.signUrl(&quot;PUT&quot;, &quot;a.txt&quot;, 60), &quot;hello&quot;.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L150">        check(new String(s.get(s.signUrl(&quot;GET&quot;, &quot;a.txt&quot;, 60)), StandardCharsets.UTF_8).equals(&quot;hello&quot;));</span>
+<span class="fc" id="L151">        System.out.println(&quot;BlobStorageUploads ok&quot;);</span>
+<span class="fc" id="L152">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

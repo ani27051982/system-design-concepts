@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant O as Orchestrator
+    participant S1 as Reserve stock
+    participant S2 as Charge card
+    participant S3 as Ship order
+    O->>S1: do
+    S1-->>O: ok
+    O->>S2: do
+    S2-->>O: ok
+    O->>S3: do
+    S3--xO: fails
+    O->>S2: compensate (refund)
+    O->>S1: compensate (release stock)

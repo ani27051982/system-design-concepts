@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant U as Users (40)
+    participant E as Edge
+    participant O as Origin
+    U->>E: GET /app.js (40 concurrent misses)
+    E->>O: GET /app.js (one collapsed request)
+    O-->>E: 200 body, ETag, max-age
+    E-->>U: 200 to all 40 waiters
+    Note over E: later, entry is stale
+    U->>E: GET /app.js
+    E->>O: GET with If-None-Match
+    O-->>E: 304 Not Modified
+    E-->>U: 200 from cached body

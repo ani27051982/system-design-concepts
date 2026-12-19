@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Indexing.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Indexing.java</span></div><h1>Indexing.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Indexing: a sorted (B-tree-like) index versus a mini LSM tree.
+ *
+ * SortedIndex keeps one sorted array searched by binary search: O(log n) probes and range scans
+ * are a contiguous slice. MiniLsm buffers writes in a memtable and flushes it as an immutable
+ * sorted run; reads check the memtable then runs newest to oldest so the newest value wins and a
+ * tombstone masks older data. compact() merges all runs into one (dropping shadowed values and
+ * tombstones) so reads touch a single run again.
+ *
+ * Production note: add a write-ahead log, bloom filters and sparse indexes per run, background
+ * leveled/tiered compaction and careful tombstone retention; real B-trees use fixed-size pages.
+ */
+<span class="fc" id="L19">public class Indexing {</span>
+
+    public static class Pair {
+        public final String key;
+        public final String value;
+
+<span class="fc" id="L25">        Pair(String key, String value) {</span>
+<span class="fc" id="L26">            this.key = key;</span>
+<span class="fc" id="L27">            this.value = value;</span>
+<span class="fc" id="L28">        }</span>
+    }
+
+<span class="fc" id="L31">    public static class SortedIndex {</span>
+<span class="fc" id="L32">        public final List&lt;String&gt; keys = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L33">        private final List&lt;String&gt; values = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L34">        public int probes = 0;</span>
+
+        /** Returns index of first key &gt;= target; sets probes. */
+        private int lowerBound(String target) {
+<span class="fc" id="L38">            int lo = 0;</span>
+<span class="fc" id="L39">            int hi = keys.size();</span>
+<span class="fc" id="L40">            probes = 0;</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">            while (lo &lt; hi) {</span>
+<span class="fc" id="L42">                int mid = (lo + hi) &gt;&gt;&gt; 1;</span>
+<span class="fc" id="L43">                probes++;</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">                if (keys.get(mid).compareTo(target) &lt; 0) {</span>
+<span class="fc" id="L45">                    lo = mid + 1;</span>
+                } else {
+<span class="fc" id="L47">                    hi = mid;</span>
+                }
+<span class="fc" id="L49">            }</span>
+<span class="fc" id="L50">            return lo;</span>
+        }
+
+        private boolean found(int i, String key) {
+<span class="fc bfc" id="L54" title="All 4 branches covered.">            return i &lt; keys.size() &amp;&amp; keys.get(i).equals(key);</span>
+        }
+
+        public void put(String key, String value) {
+<span class="fc" id="L58">            int i = lowerBound(key);</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">            if (found(i, key)) {</span>
+<span class="fc" id="L60">                values.set(i, value);</span>
+            } else {
+<span class="fc" id="L62">                keys.add(i, key);</span>
+<span class="fc" id="L63">                values.add(i, value);</span>
+            }
+<span class="fc" id="L65">        }</span>
+
+        public String get(String key) {
+<span class="fc" id="L68">            int i = lowerBound(key);</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">            return found(i, key) ? values.get(i) : null;</span>
+        }
+
+        public boolean delete(String key) {
+<span class="fc" id="L73">            int i = lowerBound(key);</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">            if (!found(i, key)) {</span>
+<span class="fc" id="L75">                return false;</span>
+            }
+<span class="fc" id="L77">            keys.remove(i);</span>
+<span class="fc" id="L78">            values.remove(i);</span>
+<span class="fc" id="L79">            return true;</span>
+        }
+
+        /** All pairs with lo &lt;= key &lt; hi, in key order. */
+        public List&lt;Pair&gt; range(String lo, String hi) {
+<span class="fc" id="L84">            List&lt;Pair&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L85" title="All 4 branches covered.">            for (int i = lowerBound(lo); i &lt; keys.size() &amp;&amp; keys.get(i).compareTo(hi) &lt; 0; i++) {</span>
+<span class="fc" id="L86">                out.add(new Pair(keys.get(i), values.get(i)));</span>
+            }
+<span class="fc" id="L88">            return out;</span>
+        }
+    }
+
+    /** A null value in a run or memtable is a tombstone. */
+    public static class MiniLsm {
+        private final int limit;
+<span class="fc" id="L95">        private TreeMap&lt;String, String&gt; memtable = new TreeMap&lt;&gt;();</span>
+<span class="fc" id="L96">        public final List&lt;TreeMap&lt;String, String&gt;&gt; runs = new ArrayList&lt;&gt;(); // newest first</span>
+<span class="fc" id="L97">        public int runsRead = 0;</span>
+
+<span class="fc" id="L99">        public MiniLsm(int memtableLimit) {</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">            if (memtableLimit &lt; 1) {</span>
+<span class="fc" id="L101">                throw new IllegalArgumentException(&quot;memtableLimit must be &gt;= 1&quot;);</span>
+            }
+<span class="fc" id="L103">            this.limit = memtableLimit;</span>
+<span class="fc" id="L104">        }</span>
+
+        public void put(String key, String value) {
+<span class="fc" id="L107">            memtable.put(key, value);</span>
+<span class="fc" id="L108">            maybeFlush();</span>
+<span class="fc" id="L109">        }</span>
+
+        public void delete(String key) {
+<span class="fc" id="L112">            memtable.put(key, null);</span>
+<span class="fc" id="L113">            maybeFlush();</span>
+<span class="fc" id="L114">        }</span>
+
+        private void maybeFlush() {
+<span class="fc bfc" id="L117" title="All 2 branches covered.">            if (memtable.size() &gt;= limit) {</span>
+<span class="fc" id="L118">                flush();</span>
+            }
+<span class="fc" id="L120">        }</span>
+
+        public void flush() {
+<span class="fc bfc" id="L123" title="All 2 branches covered.">            if (!memtable.isEmpty()) {</span>
+<span class="fc" id="L124">                runs.add(0, memtable);</span>
+<span class="fc" id="L125">                memtable = new TreeMap&lt;&gt;();</span>
+            }
+<span class="fc" id="L127">        }</span>
+
+        public String get(String key) {
+<span class="fc" id="L130">            runsRead = 0;</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">            if (memtable.containsKey(key)) {</span>
+<span class="fc" id="L132">                return memtable.get(key);</span>
+            }
+<span class="fc bfc" id="L134" title="All 2 branches covered.">            for (TreeMap&lt;String, String&gt; run : runs) {</span>
+<span class="fc" id="L135">                runsRead++;</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">                if (run.containsKey(key)) {</span>
+<span class="fc" id="L137">                    return run.get(key);</span>
+                }
+<span class="fc" id="L139">            }</span>
+<span class="fc" id="L140">            return null;</span>
+        }
+
+        public List&lt;Pair&gt; range(String lo, String hi) {
+<span class="fc" id="L144">            Map&lt;String, String&gt; merged = new TreeMap&lt;&gt;();</span>
+<span class="fc bfc" id="L145" title="All 2 branches covered.">            for (int i = runs.size() - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L146">                merged.putAll(runs.get(i).subMap(lo, hi));</span>
+            }
+<span class="fc" id="L148">            merged.putAll(memtable.subMap(lo, hi));</span>
+<span class="fc" id="L149">            List&lt;Pair&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">            for (Map.Entry&lt;String, String&gt; e : merged.entrySet()) {</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">                if (e.getValue() != null) {</span>
+<span class="fc" id="L152">                    out.add(new Pair(e.getKey(), e.getValue()));</span>
+                }
+<span class="fc" id="L154">            }</span>
+<span class="fc" id="L155">            return out;</span>
+        }
+
+        /** Merges everything into one run; newest wins, tombstones are dropped. */
+        public void compact() {
+<span class="fc" id="L160">            flush();</span>
+<span class="fc" id="L161">            Map&lt;String, String&gt; merged = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">            for (int i = runs.size() - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L163">                merged.putAll(runs.get(i));</span>
+            }
+<span class="fc" id="L165">            TreeMap&lt;String, String&gt; live = new TreeMap&lt;&gt;();</span>
+<span class="fc bfc" id="L166" title="All 2 branches covered.">            for (Map.Entry&lt;String, String&gt; e : merged.entrySet()) {</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">                if (e.getValue() != null) {</span>
+<span class="fc" id="L168">                    live.put(e.getKey(), e.getValue());</span>
+                }
+<span class="fc" id="L170">            }</span>
+<span class="fc" id="L171">            runs.clear();</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">            if (!live.isEmpty()) {</span>
+<span class="fc" id="L173">                runs.add(live);</span>
+            }
+<span class="fc" id="L175">        }</span>
+    }
+
+    static void check(Object expected, Object actual, String message) {
+<span class="fc bfc" id="L179" title="All 2 branches covered.">        if (!java.util.Objects.equals(expected, actual)) {</span>
+<span class="fc" id="L180">            throw new AssertionError(message);</span>
+        }
+<span class="fc" id="L182">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L185">        SortedIndex idx = new SortedIndex();</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">        for (String k : new String[] {&quot;b&quot;, &quot;a&quot;, &quot;c&quot;}) {</span>
+<span class="fc" id="L187">            idx.put(k, k.toUpperCase());</span>
+        }
+<span class="fc" id="L189">        check(2, idx.range(&quot;a&quot;, &quot;c&quot;).size(), &quot;range&quot;);</span>
+<span class="fc" id="L190">        MiniLsm lsm = new MiniLsm(2);</span>
+<span class="fc" id="L191">        lsm.put(&quot;a&quot;, &quot;1&quot;);</span>
+<span class="fc" id="L192">        lsm.put(&quot;b&quot;, &quot;2&quot;);</span>
+<span class="fc" id="L193">        lsm.put(&quot;a&quot;, &quot;3&quot;);</span>
+<span class="fc" id="L194">        lsm.delete(&quot;b&quot;);</span>
+<span class="fc" id="L195">        check(&quot;3&quot;, lsm.get(&quot;a&quot;), &quot;lsm&quot;);</span>
+<span class="fc" id="L196">        check(null, lsm.get(&quot;b&quot;), &quot;lsm&quot;);</span>
+<span class="fc" id="L197">        System.out.println(&quot;Indexing ok&quot;);</span>
+<span class="fc" id="L198">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

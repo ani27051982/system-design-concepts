@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant C as Candidate (term 2)
+    participant A as Node A
+    participant B as Node B
+    C->>C: term++, vote for self
+    C->>A: RequestVote(term 2, last log)
+    A-->>C: granted (first vote this term)
+    C->>B: RequestVote(term 2, last log)
+    B-->>C: denied (candidate log is stale)
+    Note over C: 2 of 3 votes is a majority, becomes leader
+    C->>A: Heartbeat(term 2)

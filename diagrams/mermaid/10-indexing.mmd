@@ -1,0 +1,10 @@
+flowchart LR
+    W["write / delete"] --> MT["memtable"]
+    MT -->|"flush when full"| R1["run 3 (newest)"]
+    R1 --> R2["run 2"]
+    R2 --> R3["run 1 (oldest)"]
+    RD["read key"] --> MT
+    RD --> R1
+    RD --> R2
+    RD --> R3
+    R1 & R2 & R3 -->|"compaction"| C["single merged run"]

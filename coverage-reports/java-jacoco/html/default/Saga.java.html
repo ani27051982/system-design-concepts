@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Saga.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Saga.java</span></div><h1>Saga.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Orchestrated saga: steps with compensations. On failure of step N the
+ * completed steps are compensated in reverse; the failed step never is.
+ * Steps and compensations are idempotent per (saga id, step name).
+ *
+ * Production note: persist the saga log durably so a crashed orchestrator can
+ * resume, retry compensations with backoff, add timeouts and real service calls.
+ */
+public class Saga {
+    public static final class Step {
+        final String name;
+        final Runnable action;
+        final Runnable compensation;
+
+<span class="fc" id="L22">        public Step(String name, Runnable action, Runnable compensation) {</span>
+<span class="fc" id="L23">            this.name = name;</span>
+<span class="fc" id="L24">            this.action = action;</span>
+<span class="fc" id="L25">            this.compensation = compensation;</span>
+<span class="fc" id="L26">        }</span>
+    }
+
+    public static final class Result {
+        public final boolean success;
+        public final List&lt;String&gt; completed;
+        public final String failedStep;
+        public final List&lt;String&gt; compensated;
+        public final Map&lt;String, String&gt; compensationErrors;
+
+        Result(boolean success, List&lt;String&gt; completed, String failedStep,
+<span class="fc" id="L37">               List&lt;String&gt; compensated, Map&lt;String, String&gt; compensationErrors) {</span>
+<span class="fc" id="L38">            this.success = success;</span>
+<span class="fc" id="L39">            this.completed = completed;</span>
+<span class="fc" id="L40">            this.failedStep = failedStep;</span>
+<span class="fc" id="L41">            this.compensated = compensated;</span>
+<span class="fc" id="L42">            this.compensationErrors = compensationErrors;</span>
+<span class="fc" id="L43">        }</span>
+    }
+
+    private final String sagaId;
+    private final List&lt;Step&gt; steps;
+<span class="fc" id="L48">    private final Set&lt;String&gt; doneActions = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L49">    private final Set&lt;String&gt; doneComps = new HashSet&lt;&gt;();</span>
+
+<span class="fc" id="L51">    public Saga(String sagaId, List&lt;Step&gt; steps) {</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">        if (steps.isEmpty()) throw new IllegalArgumentException(&quot;a saga needs at least one step&quot;);</span>
+<span class="fc" id="L53">        this.sagaId = sagaId;</span>
+<span class="fc" id="L54">        this.steps = new ArrayList&lt;&gt;(steps);</span>
+<span class="fc" id="L55">    }</span>
+
+    private void runOnce(Step s, Runnable fn, Set&lt;String&gt; done) {
+<span class="fc" id="L58">        String key = sagaId + &quot;/&quot; + s.name;</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">        if (done.contains(key)) return;</span>
+<span class="fc" id="L60">        fn.run();</span>
+<span class="fc" id="L61">        done.add(key);</span>
+<span class="fc" id="L62">    }</span>
+
+    public Result run() {
+<span class="fc" id="L65">        List&lt;String&gt; completed = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        for (Step s : steps) {</span>
+            try {
+<span class="fc" id="L68">                runOnce(s, s.action, doneActions);</span>
+<span class="fc" id="L69">            } catch (RuntimeException e) {</span>
+<span class="fc" id="L70">                List&lt;String&gt; compensated = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L71">                Map&lt;String, String&gt; errors = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L72">                compensate(completed, compensated, errors);</span>
+<span class="fc" id="L73">                return new Result(false, completed, s.name, compensated, errors);</span>
+<span class="fc" id="L74">            }</span>
+<span class="fc" id="L75">            completed.add(s.name);</span>
+<span class="fc" id="L76">        }</span>
+<span class="fc" id="L77">        return new Result(true, completed, null, new ArrayList&lt;&gt;(), new LinkedHashMap&lt;&gt;());</span>
+    }
+
+    private void compensate(List&lt;String&gt; completed, List&lt;String&gt; compensated, Map&lt;String, String&gt; errors) {
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        for (int i = completed.size() - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L82">            Step s = steps.get(i);</span>
+            try {
+<span class="fc" id="L84">                runOnce(s, s.compensation, doneComps);</span>
+<span class="fc" id="L85">                compensated.add(s.name);</span>
+<span class="fc" id="L86">            } catch (RuntimeException e) {</span>
+<span class="fc" id="L87">                errors.put(s.name, e.getMessage());</span>
+<span class="fc" id="L88">            }</span>
+        }
+<span class="fc" id="L90">    }</span>
+
+    static void check(boolean ok) {
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L94">            throw new IllegalStateException(&quot;self-check failed&quot;);</span>
+        }
+<span class="fc" id="L96">    }</span>
+
+    static void checkAll(Object... pairs) {
+<span class="fc" id="L99">        boolean ok = true;</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        for (int i = 0; i &lt; pairs.length; i += 2) {</span>
+<span class="fc" id="L101">            ok &amp;= java.util.Objects.equals(pairs[i], pairs[i + 1]);</span>
+        }
+<span class="fc" id="L103">        check(ok);</span>
+<span class="fc" id="L104">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L107">        List&lt;String&gt; log = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L108">        Runnable undo = () -&gt; log.add(&quot;undo&quot;);</span>
+<span class="fc" id="L109">        Saga saga = new Saga(&quot;o1&quot;, List.of(</span>
+<span class="fc" id="L110">            new Step(&quot;reserve&quot;, () -&gt; log.add(&quot;reserve&quot;), undo),</span>
+<span class="fc" id="L111">            new Step(&quot;charge&quot;, () -&gt; { throw new RuntimeException(&quot;card declined&quot;); }, undo)));</span>
+<span class="fc" id="L112">        Result r = saga.run();</span>
+<span class="fc" id="L113">        checkAll(Boolean.FALSE, r.success, List.of(&quot;reserve&quot;), r.compensated);</span>
+<span class="fc" id="L114">        System.out.println(&quot;Saga ok&quot;);</span>
+<span class="fc" id="L115">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

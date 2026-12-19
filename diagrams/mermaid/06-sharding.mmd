@@ -1,0 +1,9 @@
+flowchart LR
+    K["key"] --> H["stable hash"]
+    H --> B["bucket = hash % 1024"]
+    B --> D["bucket directory"]
+    D --> S0["shard 0"]
+    D --> S1["shard 1"]
+    D --> S2["shard 2"]
+    D --> S3["shard 3"]
+    D -.->|"new shard takes ~1/5 of buckets"| S4["shard 4"]

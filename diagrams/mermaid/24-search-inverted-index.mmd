@@ -1,0 +1,8 @@
+flowchart LR
+    D["Documents"] --> A["Analyzer: lowercase, stop words, stem"]
+    A --> I["Inverted index: term -> doc, tf"]
+    Q["Query"] --> QA["Same analyzer"]
+    QA --> M["Look up postings"]
+    I --> M
+    M --> B["BM25 score per doc"]
+    B --> R["Ranked results"]

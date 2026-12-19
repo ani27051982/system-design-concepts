@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Cdn.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Cdn.java</span></div><h1>Cdn.java</h1><pre class="source lang-java linenums">import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongSupplier;
+
+/**
+ * CDN: edge cache with max-age, ETag revalidation, hashed names and collapsing.
+ *
+ * While an entry is fresh (now &amp;lt; expires) the edge serves it without the origin.
+ * Once stale it revalidates with If-None-Match and the origin replies 304 when the
+ * ETag still matches. Content-hashed asset names allow year-long caching. Request
+ * collapsing makes N concurrent misses for one URL share a single origin fetch.
+ *
+ * Production note: real CDNs add tiered caches, stale-while-revalidate,
+ * stale-if-error, Vary, purge APIs and eviction; this edge grows without bound.
+ */
+<span class="fc" id="L23">public class Cdn {</span>
+
+    public static class NotFoundException extends RuntimeException {
+<span class="fc" id="L26">        public NotFoundException(String path) { super(path); }</span>
+    }
+
+    public static class OriginResponse {
+        public final int status;
+        public final String body; // null for 304
+        public final String etag;
+        public final long maxAge;
+<span class="fc" id="L34">        OriginResponse(int status, String body, String etag, long maxAge) {</span>
+<span class="fc" id="L35">            this.status = status;</span>
+<span class="fc" id="L36">            this.body = body;</span>
+<span class="fc" id="L37">            this.etag = etag;</span>
+<span class="fc" id="L38">            this.maxAge = maxAge;</span>
+<span class="fc" id="L39">        }</span>
+    }
+
+    public static class EdgeResult {
+        public final String body;
+        public final String status; // HIT, MISS, REVALIDATED, COLLAPSED
+<span class="fc" id="L45">        EdgeResult(String body, String status) {</span>
+<span class="fc" id="L46">            this.body = body;</span>
+<span class="fc" id="L47">            this.status = status;</span>
+<span class="fc" id="L48">        }</span>
+    }
+
+    static String sha1(String s) {
+<span class="fc" id="L52">        return digestHex(&quot;SHA-1&quot;, s);</span>
+    }
+
+    static String digestHex(String algorithm, String s) {
+        try {
+<span class="fc" id="L57">            byte[] d = MessageDigest.getInstance(algorithm).digest(s.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L58">            StringBuilder sb = new StringBuilder();</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">            for (byte b : d) {</span>
+<span class="fc" id="L60">                sb.append(String.format(&quot;%02x&quot;, b));</span>
+            }
+<span class="fc" id="L62">            return sb.toString();</span>
+<span class="fc" id="L63">        } catch (Exception e) {</span>
+<span class="fc" id="L64">            throw new IllegalStateException(e);</span>
+        }
+    }
+
+    /** app.js + content becomes app.&amp;lt;8 hex of sha1&amp;gt;.js. */
+    public static String hashedName(String name, String body) {
+<span class="fc" id="L70">        String digest = sha1(body).substring(0, 8);</span>
+<span class="fc" id="L71">        int dot = name.lastIndexOf('.');</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        if (dot &lt; 0) {</span>
+<span class="fc" id="L73">            return name + &quot;.&quot; + digest;</span>
+        }
+<span class="fc" id="L75">        return name.substring(0, dot) + &quot;.&quot; + digest + name.substring(dot);</span>
+    }
+
+<span class="fc" id="L78">    public static class Origin {</span>
+<span class="fc" id="L79">        private final Map&lt;String, String&gt; files = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L80">        private final Map&lt;String, Long&gt; maxAges = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L81">        public final AtomicInteger calls = new AtomicInteger();</span>
+<span class="fc" id="L82">        public final AtomicInteger notModified = new AtomicInteger();</span>
+        public volatile CountDownLatch gate; // tests: hold fetches open
+<span class="fc" id="L84">        public final CountDownLatch entered = new CountDownLatch(1);</span>
+
+        public synchronized void publish(String path, String body, long maxAge) {
+<span class="fc" id="L87">            files.put(path, body);</span>
+<span class="fc" id="L88">            maxAges.put(path, maxAge);</span>
+<span class="fc" id="L89">        }</span>
+
+        public String publishAsset(String name, String body) {
+<span class="fc" id="L92">            String path = &quot;/&quot; + hashedName(name, body);</span>
+<span class="fc" id="L93">            publish(path, body, 365L * 24 * 3600);</span>
+<span class="fc" id="L94">            return path;</span>
+        }
+
+        public OriginResponse fetch(String path, String ifNoneMatch) {
+<span class="fc" id="L98">            calls.incrementAndGet();</span>
+<span class="fc" id="L99">            entered.countDown();</span>
+<span class="fc" id="L100">            CountDownLatch g = gate;</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">            if (g != null) {</span>
+                try {
+<span class="fc" id="L103">                    g.await(10, TimeUnit.SECONDS);</span>
+<span class="fc" id="L104">                } catch (InterruptedException e) {</span>
+<span class="fc" id="L105">                    Thread.currentThread().interrupt();</span>
+<span class="fc" id="L106">                }</span>
+            }
+            String body;
+            long maxAge;
+<span class="fc" id="L110">            synchronized (this) {</span>
+<span class="fc" id="L111">                body = files.get(path);</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">                if (body == null) {</span>
+<span class="fc" id="L113">                    throw new NotFoundException(path);</span>
+                }
+<span class="fc" id="L115">                maxAge = maxAges.get(path);</span>
+<span class="fc" id="L116">            }</span>
+<span class="fc" id="L117">            String etag = &quot;\&quot;&quot; + sha1(body) + &quot;\&quot;&quot;;</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">            if (etag.equals(ifNoneMatch)) {</span>
+<span class="fc" id="L119">                notModified.incrementAndGet();</span>
+<span class="fc" id="L120">                return new OriginResponse(304, null, etag, maxAge);</span>
+            }
+<span class="fc" id="L122">            return new OriginResponse(200, body, etag, maxAge);</span>
+        }
+    }
+
+    private static class Entry {
+        String body;
+        String etag;
+        long expires;
+<span class="fc" id="L130">        Entry(String body, String etag, long expires) {</span>
+<span class="fc" id="L131">            this.body = body;</span>
+<span class="fc" id="L132">            this.etag = etag;</span>
+<span class="fc" id="L133">            this.expires = expires;</span>
+<span class="fc" id="L134">        }</span>
+    }
+
+    public static class Edge {
+        private final Origin origin;
+        private final LongSupplier clock;
+<span class="fc" id="L140">        private final Map&lt;String, Entry&gt; cache = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L141">        private final Map&lt;String, CompletableFuture&lt;EdgeResult&gt;&gt; inflight = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L142">        public final AtomicInteger collapsed = new AtomicInteger();</span>
+
+<span class="fc" id="L144">        public Edge(Origin origin, LongSupplier clock) {</span>
+<span class="fc" id="L145">            this.origin = origin;</span>
+<span class="fc" id="L146">            this.clock = clock;</span>
+<span class="fc" id="L147">        }</span>
+
+        public EdgeResult get(String path) {
+            Entry entry;
+            CompletableFuture&lt;EdgeResult&gt; flight;
+<span class="fc" id="L152">            boolean leader = false;</span>
+<span class="fc" id="L153">            synchronized (this) {</span>
+<span class="fc" id="L154">                entry = cache.get(path);</span>
+<span class="fc bfc" id="L155" title="All 4 branches covered.">                if (entry != null &amp;&amp; clock.getAsLong() &lt; entry.expires) {</span>
+<span class="fc" id="L156">                    return new EdgeResult(entry.body, &quot;HIT&quot;);</span>
+                }
+<span class="fc" id="L158">                flight = inflight.get(path);</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">                if (flight == null) {</span>
+<span class="fc" id="L160">                    flight = new CompletableFuture&lt;&gt;();</span>
+<span class="fc" id="L161">                    inflight.put(path, flight);</span>
+<span class="fc" id="L162">                    leader = true;</span>
+                } else {
+<span class="fc" id="L164">                    collapsed.incrementAndGet();</span>
+                }
+<span class="fc" id="L166">            }</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">            if (!leader) {</span>
+                try {
+<span class="fc" id="L169">                    EdgeResult r = flight.get(30, TimeUnit.SECONDS);</span>
+<span class="fc" id="L170">                    return new EdgeResult(r.body, &quot;COLLAPSED&quot;);</span>
+<span class="fc" id="L171">                } catch (ExecutionException e) {</span>
+<span class="fc" id="L172">                    throw (RuntimeException) e.getCause(); // fill() only fails with unchecked errors</span>
+<span class="fc" id="L173">                } catch (Exception e) {</span>
+<span class="fc" id="L174">                    throw new IllegalStateException(e);</span>
+                }
+            }
+            try {
+<span class="fc" id="L178">                EdgeResult r = fill(path, entry);</span>
+<span class="fc" id="L179">                synchronized (this) {</span>
+<span class="fc" id="L180">                    inflight.remove(path);</span>
+<span class="fc" id="L181">                }</span>
+<span class="fc" id="L182">                flight.complete(r);</span>
+<span class="fc" id="L183">                return r;</span>
+<span class="fc" id="L184">            } catch (RuntimeException e) {</span>
+<span class="fc" id="L185">                synchronized (this) {</span>
+<span class="fc" id="L186">                    inflight.remove(path);</span>
+<span class="fc" id="L187">                }</span>
+<span class="fc" id="L188">                flight.completeExceptionally(e);</span>
+<span class="fc" id="L189">                throw e;</span>
+            }
+        }
+
+        private EdgeResult fill(String path, Entry stale) {
+<span class="fc bfc" id="L194" title="All 2 branches covered.">            OriginResponse resp = origin.fetch(path, stale == null ? null : stale.etag);</span>
+<span class="fc" id="L195">            long now = clock.getAsLong();</span>
+<span class="fc" id="L196">            synchronized (this) {</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">                if (resp.status == 304 /* a conditional fetch needs a stale entry */) {</span>
+<span class="fc" id="L198">                    stale.expires = now + resp.maxAge;</span>
+<span class="fc" id="L199">                    return new EdgeResult(stale.body, &quot;REVALIDATED&quot;);</span>
+                }
+<span class="fc" id="L201">                cache.put(path, new Entry(resp.body, resp.etag, now + resp.maxAge));</span>
+<span class="fc" id="L202">                return new EdgeResult(resp.body, &quot;MISS&quot;);</span>
+            }
+        }
+    }
+
+    public static void main(String[] a) {
+<span class="fc" id="L208">        long[] t = {0};</span>
+<span class="fc" id="L209">        Origin o = new Origin();</span>
+<span class="fc" id="L210">        o.publish(&quot;/a&quot;, &quot;hi&quot;, 10);</span>
+<span class="fc" id="L211">        Edge e = new Edge(o, () -&gt; t[0]);</span>
+<span class="fc" id="L212">        String first = e.get(&quot;/a&quot;).status;</span>
+<span class="fc" id="L213">        String second = e.get(&quot;/a&quot;).status;</span>
+<span class="fc" id="L214">        System.out.println(&quot;Cdn ok: &quot; + first + &quot;, &quot; + second);</span>
+<span class="fc" id="L215">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

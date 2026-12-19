@@ -1,0 +1,8 @@
+flowchart TD
+    R["Request from client"] --> K{"Limiter for client exists?"}
+    K -- no --> C["Create limiter"]
+    K -- yes --> L["Refill tokens from elapsed time"]
+    C --> L
+    L --> T{"Tokens >= cost?"}
+    T -- yes --> A["Spend tokens, allow (200)"]
+    T -- no --> D["Reject (429, Retry-After)"]

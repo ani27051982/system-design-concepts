@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DistributedLocks.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">DistributedLocks.java</span></div><h1>DistributedLocks.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.LongSupplier;
+
+/**
+ * Lease-based lock service with fencing tokens, plus a resource that rejects stale tokens.
+ *
+ * Production note: use a replicated store (ZooKeeper, etcd) with monotonic clocks and a
+ * persisted token counter. This is a single in-memory process with an injectable clock.
+ */
+<span class="fc" id="L13">public class DistributedLocks {</span>
+
+    public static final class Lease {
+        public final String name;
+        public final String owner;
+        public final long token;
+        public final long expiresAt;
+<span class="fc" id="L20">        Lease(String name, String owner, long token, long expiresAt) {</span>
+<span class="fc" id="L21">            this.name = name; this.owner = owner; this.token = token; this.expiresAt = expiresAt;</span>
+<span class="fc" id="L22">        }</span>
+    }
+
+    public static class StaleTokenException extends RuntimeException {
+<span class="fc" id="L26">        public StaleTokenException(String m) { super(m); }</span>
+    }
+
+    public static class LockService {
+        private final LongSupplier clock;
+        private final long defaultTtl;
+<span class="fc" id="L32">        private final Map&lt;String, Lease&gt; leases = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L33">        private final Map&lt;String, Long&gt; nextToken = new HashMap&lt;&gt;();</span>
+
+<span class="fc" id="L35">        public LockService(LongSupplier clock, long defaultTtl) {</span>
+<span class="fc" id="L36">            this.clock = clock;</span>
+<span class="fc" id="L37">            this.defaultTtl = defaultTtl;</span>
+<span class="fc" id="L38">        }</span>
+
+        private Lease live(String name) {
+<span class="fc" id="L41">            Lease l = leases.get(name);</span>
+<span class="fc bfc" id="L42" title="All 4 branches covered.">            return (l != null &amp;&amp; clock.getAsLong() &lt; l.expiresAt) ? l : null;</span>
+        }
+
+        /** Returns a new lease, or null if another owner holds a live lease. */
+        public synchronized Lease acquire(String name, String owner, long ttl) {
+<span class="fc bfc" id="L47" title="All 2 branches covered.">            if (live(name) != null) return null;</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">            if (ttl &lt;= 0) throw new IllegalArgumentException(&quot;ttl must be positive&quot;);</span>
+<span class="fc" id="L49">            long token = nextToken.getOrDefault(name, 0L) + 1;</span>
+<span class="fc" id="L50">            nextToken.put(name, token);</span>
+<span class="fc" id="L51">            Lease l = new Lease(name, owner, token, clock.getAsLong() + ttl);</span>
+<span class="fc" id="L52">            leases.put(name, l);</span>
+<span class="fc" id="L53">            return l;</span>
+        }
+
+        public synchronized Lease acquire(String name, String owner) {
+<span class="fc" id="L57">            return acquire(name, owner, defaultTtl);</span>
+        }
+
+        public synchronized Lease renew(Lease lease) {
+<span class="fc" id="L61">            Lease cur = live(lease.name);</span>
+<span class="fc bfc" id="L62" title="All 4 branches covered.">            if (cur == null || cur.token != lease.token) return null;</span>
+<span class="fc" id="L63">            Lease r = new Lease(cur.name, cur.owner, cur.token, clock.getAsLong() + defaultTtl);</span>
+<span class="fc" id="L64">            leases.put(cur.name, r);</span>
+<span class="fc" id="L65">            return r;</span>
+        }
+
+        public synchronized boolean release(Lease lease) {
+<span class="fc" id="L69">            Lease cur = leases.get(lease.name);</span>
+<span class="fc bfc" id="L70" title="All 4 branches covered.">            if (cur == null || cur.token != lease.token) return false;</span>
+<span class="fc" id="L71">            leases.remove(lease.name);</span>
+<span class="fc" id="L72">            return true;</span>
+        }
+
+        public synchronized String holder(String name) {
+<span class="fc" id="L76">            Lease l = live(name);</span>
+<span class="fc bfc" id="L77" title="All 2 branches covered.">            return l == null ? null : l.owner;</span>
+        }
+    }
+
+<span class="fc" id="L81">    public static class FencedResource {</span>
+<span class="fc" id="L82">        private long maxToken = 0;</span>
+        private String value;
+<span class="fc" id="L84">        private final List&lt;String&gt; log = new ArrayList&lt;&gt;();</span>
+
+        public synchronized void write(long token, String v) {
+<span class="fc bfc" id="L87" title="All 2 branches covered.">            if (token &lt; maxToken) {</span>
+<span class="fc" id="L88">                throw new StaleTokenException(&quot;token &quot; + token + &quot; &lt; highest seen &quot; + maxToken);</span>
+            }
+<span class="fc" id="L90">            maxToken = token;</span>
+<span class="fc" id="L91">            value = v;</span>
+<span class="fc" id="L92">            log.add(token + &quot;:&quot; + v);</span>
+<span class="fc" id="L93">        }</span>
+
+<span class="fc" id="L95">        public synchronized String value() { return value; }</span>
+<span class="fc" id="L96">        public synchronized List&lt;String&gt; log() { return new ArrayList&lt;&gt;(log); }</span>
+    }
+
+    /** Throws AssertionError unless a write with this token is rejected as stale. */
+    static void expectFenced(FencedResource res, long token) {
+        try {
+<span class="fc" id="L102">            res.write(token, &quot;A&quot;);</span>
+<span class="fc" id="L103">        } catch (StaleTokenException expected) {</span>
+<span class="fc" id="L104">            return;</span>
+<span class="fc" id="L105">        }</span>
+<span class="fc" id="L106">        throw new AssertionError(&quot;stale write accepted&quot;);</span>
+    }
+
+    public static void main(String[] a) {
+<span class="fc" id="L110">        long[] t = {0};</span>
+<span class="fc" id="L111">        LockService svc = new LockService(() -&gt; t[0], 5);</span>
+<span class="fc" id="L112">        FencedResource res = new FencedResource();</span>
+<span class="fc" id="L113">        Lease x = svc.acquire(&quot;job&quot;, &quot;A&quot;);</span>
+<span class="fc" id="L114">        t[0] = 6;</span>
+<span class="fc" id="L115">        Lease y = svc.acquire(&quot;job&quot;, &quot;B&quot;);</span>
+<span class="fc" id="L116">        res.write(y.token, &quot;B&quot;);</span>
+<span class="fc" id="L117">        expectFenced(res, x.token);</span>
+<span class="fc" id="L118">        System.out.println(&quot;DistributedLocks ok&quot;);</span>
+<span class="fc" id="L119">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,9 @@
+flowchart TD
+    S["Call operation"] --> O{"Succeeded?"}
+    O -- yes --> OK["Return result, refill budget"]
+    O -- no --> RT{"Retryable error?"}
+    RT -- no --> F["Raise immediately"]
+    RT -- yes --> M{"Attempts left and budget available?"}
+    M -- no --> X["Give up (RetriesExhausted)"]
+    M -- yes --> W["Sleep random(0, min(cap, base * 2^n))"]
+    W --> S

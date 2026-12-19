@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant A as Alice on Node 1
+    participant N1 as Gateway Node 1
+    participant BP as Backplane
+    participant N2 as Gateway Node 2
+    participant B as Bob on Node 2
+    A->>N1: send hi to room
+    N1->>BP: publish (room, seq 1)
+    BP->>N1: deliver
+    BP->>N2: deliver
+    N1-->>A: push
+    N2-->>B: push

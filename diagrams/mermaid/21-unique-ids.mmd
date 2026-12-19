@@ -1,0 +1,12 @@
+flowchart TD
+    A["next_id()"] --> B["read clock in ms"]
+    B --> C{"now < last_ms?"}
+    C -->|yes| E["raise ClockMovedBackwards"]
+    C -->|no| D{"now == last_ms?"}
+    D -->|no| F["sequence = 0"]
+    D -->|yes| G["sequence = (sequence + 1) & 4095"]
+    G --> H{"sequence == 0?"}
+    H -->|yes| I["wait until next millisecond"]
+    H -->|no| J
+    I --> J["compose: timestamp | machine | sequence"]
+    F --> J

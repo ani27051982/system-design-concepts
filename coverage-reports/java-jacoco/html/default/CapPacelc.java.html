@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CapPacelc.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">CapPacelc.java</span></div><h1>CapPacelc.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * CAP / PACELC: a quorum-replicated key-value store with N replicas, W write acks, R read acks.
+ *
+ * A write reaches W replicas; a read consults R replicas and returns the highest version seen.
+ * With W + R &gt; N every read set overlaps every write set, so reads see the latest write. With
+ * W + R &lt;= N a read can hit only replicas that missed the write and return stale data in
+ * exchange for latency. If a partition leaves fewer than W (or R) replicas reachable the store
+ * throws QuorumException (consistency over availability). Replicas catch up through
+ * syncReplicas() (anti-entropy) or read repair.
+ *
+ * Production note: use vector clocks or hybrid logical clocks instead of one global counter,
+ * write to all replicas and await W acks, handle timeouts and hinted handoff, and merge
+ * concurrent versions with a real conflict policy.
+ */
+<span class="fc" id="L22">public class CapPacelc {</span>
+
+    public static class QuorumException extends RuntimeException {
+        public QuorumException(String message) {
+<span class="fc" id="L26">            super(message);</span>
+<span class="fc" id="L27">        }</span>
+    }
+
+    public static class Versioned {
+        public final int version;
+        public final String value;
+
+<span class="fc" id="L34">        Versioned(int version, String value) {</span>
+<span class="fc" id="L35">            this.version = version;</span>
+<span class="fc" id="L36">            this.value = value;</span>
+<span class="fc" id="L37">        }</span>
+    }
+
+<span class="fc" id="L40">    private static final Versioned NONE = new Versioned(0, null);</span>
+
+    public static class QuorumStore {
+        public final int n;
+        public final int w;
+        public final int r;
+<span class="fc" id="L46">        public final List&lt;Map&lt;String, Versioned&gt;&gt; replicas = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L47">        private final Set&lt;Integer&gt; partitioned = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L48">        private int version = 0;</span>
+
+<span class="fc" id="L50">        public QuorumStore(int n, int w, int r) {</span>
+<span class="fc bfc" id="L51" title="All 10 branches covered.">            if (n &lt; 1 || w &lt; 1 || w &gt; n || r &lt; 1 || r &gt; n) {</span>
+<span class="fc" id="L52">                throw new IllegalArgumentException(&quot;need 1 &lt;= W,R &lt;= N&quot;);</span>
+            }
+<span class="fc" id="L54">            this.n = n;</span>
+<span class="fc" id="L55">            this.w = w;</span>
+<span class="fc" id="L56">            this.r = r;</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L58">                replicas.add(new HashMap&lt;&gt;());</span>
+            }
+<span class="fc" id="L60">        }</span>
+
+        public void partition(Set&lt;Integer&gt; ids) {
+<span class="fc" id="L63">            partitioned.clear();</span>
+<span class="fc" id="L64">            partitioned.addAll(ids);</span>
+<span class="fc" id="L65">        }</span>
+
+        public void heal() {
+<span class="fc" id="L68">            partitioned.clear();</span>
+<span class="fc" id="L69">        }</span>
+
+        private List&lt;Integer&gt; reachable() {
+<span class="fc" id="L72">            List&lt;Integer&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">                if (!partitioned.contains(i)) {</span>
+<span class="fc" id="L75">                    out.add(i);</span>
+                }
+            }
+<span class="fc" id="L78">            return out;</span>
+        }
+
+        private List&lt;Integer&gt; choose(List&lt;Integer&gt; targets, int need, String what) {
+<span class="fc" id="L82">            List&lt;Integer&gt; reach = reachable();</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">            List&lt;Integer&gt; chosen = targets != null ? targets : reach.subList(0, Math.min(need, reach.size()));</span>
+<span class="fc bfc" id="L84" title="All 4 branches covered.">            if (chosen.size() &lt; need || !reach.containsAll(chosen)) {</span>
+<span class="fc" id="L85">                throw new QuorumException(&quot;cannot reach &quot; + need + &quot; replicas for &quot; + what);</span>
+            }
+<span class="fc" id="L87">            return chosen;</span>
+        }
+
+        /** Writes to W replicas (first W reachable, or targets). Returns the new version. */
+        public int write(String key, String value, List&lt;Integer&gt; targets) {
+<span class="fc" id="L92">            List&lt;Integer&gt; chosen = choose(targets, w, &quot;write&quot;);</span>
+<span class="fc" id="L93">            version++;</span>
+<span class="fc bfc" id="L94" title="All 2 branches covered.">            for (int i : chosen) {</span>
+<span class="fc" id="L95">                replicas.get(i).put(key, new Versioned(version, value));</span>
+<span class="fc" id="L96">            }</span>
+<span class="fc" id="L97">            return version;</span>
+        }
+
+        /** Reads from R replicas (first R reachable, or targets); the highest version wins. */
+        public String read(String key, List&lt;Integer&gt; targets, boolean repair) {
+<span class="fc" id="L102">            List&lt;Integer&gt; chosen = choose(targets, r, &quot;read&quot;);</span>
+<span class="fc" id="L103">            Versioned best = NONE;</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">            for (int i : chosen) {</span>
+<span class="fc" id="L105">                Versioned v = replicas.get(i).getOrDefault(key, NONE);</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">                if (v.version &gt; best.version) {</span>
+<span class="fc" id="L107">                    best = v;</span>
+                }
+<span class="fc" id="L109">            }</span>
+<span class="fc bfc" id="L110" title="All 4 branches covered.">            if (repair &amp;&amp; best.version &gt; 0) {</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">                for (int i : chosen) {</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">                    if (replicas.get(i).getOrDefault(key, NONE).version &lt; best.version) {</span>
+<span class="fc" id="L113">                        replicas.get(i).put(key, best);</span>
+                    }
+<span class="fc" id="L115">                }</span>
+            }
+<span class="fc" id="L117">            return best.value;</span>
+        }
+
+        /** Anti-entropy among reachable replicas: everyone converges to the highest version. */
+        public void syncReplicas() {
+<span class="fc" id="L122">            List&lt;Integer&gt; ids = reachable();</span>
+<span class="fc" id="L123">            Set&lt;String&gt; keys = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">            for (int i : ids) {</span>
+<span class="fc" id="L125">                keys.addAll(replicas.get(i).keySet());</span>
+<span class="fc" id="L126">            }</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">            for (String k : keys) {</span>
+<span class="fc" id="L128">                Versioned best = NONE;</span>
+<span class="fc bfc" id="L129" title="All 2 branches covered.">                for (int i : ids) {</span>
+<span class="fc" id="L130">                    Versioned v = replicas.get(i).getOrDefault(k, NONE);</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">                    if (v.version &gt; best.version) {</span>
+<span class="fc" id="L132">                        best = v;</span>
+                    }
+<span class="fc" id="L134">                }</span>
+<span class="fc bfc" id="L135" title="All 2 branches covered.">                for (int i : ids) {</span>
+<span class="fc" id="L136">                    replicas.get(i).put(k, best);</span>
+<span class="fc" id="L137">                }</span>
+<span class="fc" id="L138">            }</span>
+<span class="fc" id="L139">        }</span>
+    }
+
+    static void check(Object expected, Object actual, String message) {
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        if (!java.util.Objects.equals(expected, actual)) {</span>
+<span class="fc" id="L144">            throw new AssertionError(message);</span>
+        }
+<span class="fc" id="L146">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L149">        QuorumStore s = new QuorumStore(3, 1, 1);</span>
+<span class="fc" id="L150">        s.write(&quot;k&quot;, &quot;v1&quot;, List.of(0));</span>
+<span class="fc" id="L151">        check(null, s.read(&quot;k&quot;, List.of(2), false), &quot;expected stale read&quot;);</span>
+<span class="fc" id="L152">        QuorumStore q = new QuorumStore(3, 2, 2);</span>
+<span class="fc" id="L153">        q.write(&quot;k&quot;, &quot;v1&quot;, List.of(0, 1));</span>
+<span class="fc" id="L154">        check(&quot;v1&quot;, q.read(&quot;k&quot;, List.of(1, 2), false), &quot;expected quorum read&quot;);</span>
+<span class="fc" id="L155">        System.out.println(&quot;CapPacelc ok&quot;);</span>
+<span class="fc" id="L156">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

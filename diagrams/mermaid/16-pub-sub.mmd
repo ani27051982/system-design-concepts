@@ -1,0 +1,11 @@
+flowchart LR
+    P["Producer"] -->|"hash(key) mod N"| T{"Topic"}
+    T --> P0["Partition 0"]
+    T --> P1["Partition 1"]
+    T --> P2["Partition 2"]
+    P0 --> GA["Group A (offset per partition)"]
+    P1 --> GA
+    P2 --> GA
+    P0 --> GB["Group B (own offsets)"]
+    P1 --> GB
+    P2 --> GB

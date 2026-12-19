@@ -1,0 +1,7 @@
+flowchart TD
+    Q["Query: lat, lon, radius"] --> E["Encode to geohash cell"]
+    E --> N["Add 8 neighbor cells"]
+    N --> C["Collect candidate points"]
+    C --> F{"Haversine distance <= radius?"}
+    F -->|yes| R["Return, sorted by distance"]
+    F -->|no| D["Discard"]

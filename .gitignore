@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+java/target/
+out/
+.idea/
+.vscode/
+.DS_Store
+.coverage-badges/

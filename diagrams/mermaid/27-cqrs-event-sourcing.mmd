@@ -1,0 +1,10 @@
+flowchart LR
+    CMD["Command: withdraw"] --> AGG["Load aggregate: snapshot + replay"]
+    AGG --> DEC{"Rules OK?"}
+    DEC -->|no| ERR["Reject"]
+    DEC -->|yes| APP["Append event with expected version"]
+    APP --> STORE[("Event store")]
+    APP -->|"version mismatch"| CONFLICT["ConcurrencyError"]
+    STORE --> PROJ["Projection"]
+    PROJ --> RM[("Read model")]
+    Q["Query"] --> RM

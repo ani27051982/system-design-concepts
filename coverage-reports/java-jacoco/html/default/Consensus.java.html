@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Consensus.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Consensus.java</span></div><h1>Consensus.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Raft-style leader election core, no networking. Nodes vote once per term,
+ * grant votes only to candidates with an at-least-as-up-to-date log, a
+ * majority of the whole cluster wins, and any node seeing a higher term
+ * steps down to follower.
+ *
+ * Production note: real Raft adds randomized election timeouts, log
+ * replication, persisting term/vote/log before replying, membership changes
+ * and snapshots. Here messages are direct calls through a Cluster that can
+ * isolate nodes.
+ */
+<span class="fc" id="L19">public class Consensus {</span>
+<span class="fc" id="L20">    public enum State { FOLLOWER, CANDIDATE, LEADER }</span>
+
+    public static final class VoteReply {
+        public final int term;
+        public final boolean granted;
+
+<span class="fc" id="L26">        VoteReply(int term, boolean granted) {</span>
+<span class="fc" id="L27">            this.term = term;</span>
+<span class="fc" id="L28">            this.granted = granted;</span>
+<span class="fc" id="L29">        }</span>
+    }
+
+    public static final class Node {
+        public final String id;
+<span class="fc" id="L34">        public State state = State.FOLLOWER;</span>
+<span class="fc" id="L35">        public int currentTerm = 0;</span>
+<span class="fc" id="L36">        public String votedFor = null;</span>
+<span class="fc" id="L37">        public final List&lt;Integer&gt; logTerms = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L38">        public Set&lt;String&gt; votes = new HashSet&lt;&gt;();</span>
+
+<span class="fc" id="L40">        public Node(String id, int... logTerms) {</span>
+<span class="fc" id="L41">            this.id = id;</span>
+<span class="fc bfc" id="L42" title="All 2 branches covered.">            for (int t : logTerms) this.logTerms.add(t);</span>
+<span class="fc" id="L43">        }</span>
+
+<span class="fc bfc" id="L45" title="All 2 branches covered.">        int lastTerm() { return logTerms.isEmpty() ? 0 : logTerms.get(logTerms.size() - 1); }</span>
+
+<span class="fc" id="L47">        int lastIndex() { return logTerms.size(); }</span>
+
+        public void observeTerm(int term) {
+<span class="fc bfc" id="L50" title="All 2 branches covered.">            if (term &gt; currentTerm) {</span>
+<span class="fc" id="L51">                currentTerm = term;</span>
+<span class="fc" id="L52">                votedFor = null;</span>
+<span class="fc" id="L53">                state = State.FOLLOWER;</span>
+<span class="fc" id="L54">                votes = new HashSet&lt;&gt;();</span>
+            }
+<span class="fc" id="L56">        }</span>
+
+        public VoteReply onRequestVote(int term, String candidate, int lastTerm, int lastIndex) {
+<span class="fc" id="L59">            observeTerm(term);</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">            if (term &lt; currentTerm) return new VoteReply(currentTerm, false);</span>
+<span class="fc bfc" id="L61" title="All 4 branches covered.">            if (votedFor != null &amp;&amp; !votedFor.equals(candidate)) return new VoteReply(currentTerm, false);</span>
+<span class="fc bfc" id="L62" title="All 6 branches covered.">            if (lastTerm &lt; lastTerm() || (lastTerm == lastTerm() &amp;&amp; lastIndex &lt; lastIndex())) {</span>
+<span class="fc" id="L63">                return new VoteReply(currentTerm, false); // candidate's log is stale</span>
+            }
+<span class="fc" id="L65">            votedFor = candidate;</span>
+<span class="fc" id="L66">            return new VoteReply(currentTerm, true);</span>
+        }
+
+        public boolean onHeartbeat(int term, String leader) {
+<span class="fc" id="L70">            observeTerm(term);</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">            if (term &lt; currentTerm) return false;</span>
+<span class="fc" id="L72">            state = State.FOLLOWER;</span>
+<span class="fc" id="L73">            return true;</span>
+        }
+    }
+
+    public static final class Cluster {
+<span class="fc" id="L78">        public final Map&lt;String, Node&gt; nodes = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L79">        public final Set&lt;String&gt; isolated = new HashSet&lt;&gt;();</span>
+
+<span class="fc" id="L81">        public Cluster(Node... ns) {</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">            for (Node n : ns) nodes.put(n.id, n);</span>
+<span class="fc" id="L83">        }</span>
+
+        private boolean reachable(String a, String b) {
+<span class="fc bfc" id="L86" title="All 4 branches covered.">            return !isolated.contains(a) &amp;&amp; !isolated.contains(b);</span>
+        }
+
+<span class="fc" id="L89">        public int majority() { return nodes.size() / 2 + 1; }</span>
+
+        public boolean elect(String candidateId) {
+<span class="fc" id="L92">            Node cand = nodes.get(candidateId);</span>
+<span class="fc" id="L93">            cand.currentTerm++;</span>
+<span class="fc" id="L94">            cand.state = State.CANDIDATE;</span>
+<span class="fc" id="L95">            cand.votedFor = cand.id;</span>
+<span class="fc" id="L96">            cand.votes = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L97">            cand.votes.add(cand.id);</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">            for (Node peer : nodes.values()) {</span>
+<span class="fc bfc" id="L99" title="All 4 branches covered.">                if (peer == cand || !reachable(cand.id, peer.id)) continue;</span>
+<span class="fc" id="L100">                VoteReply r = peer.onRequestVote(cand.currentTerm, cand.id, cand.lastTerm(), cand.lastIndex());</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">                if (r.term &gt; cand.currentTerm) {</span>
+<span class="fc" id="L102">                    cand.observeTerm(r.term);</span>
+<span class="fc" id="L103">                    return false;</span>
+                }
+<span class="fc bfc" id="L105" title="All 2 branches covered.">                if (r.granted) cand.votes.add(peer.id);</span>
+<span class="fc" id="L106">            }</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">            if (cand.votes.size() &gt;= majority()) {</span>
+<span class="fc" id="L108">                cand.state = State.LEADER;</span>
+<span class="fc" id="L109">                return true;</span>
+            }
+<span class="fc" id="L111">            return false;</span>
+        }
+
+        public int heartbeat(String leaderId) {
+<span class="fc" id="L115">            Node leader = nodes.get(leaderId);</span>
+<span class="fc" id="L116">            int accepted = 0;</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">            for (Node peer : nodes.values()) {</span>
+<span class="fc bfc" id="L118" title="All 4 branches covered.">                if (peer == leader || !reachable(leaderId, peer.id)) continue;</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">                if (peer.onHeartbeat(leader.currentTerm, leaderId)) accepted++;</span>
+<span class="fc" id="L120">                else leader.observeTerm(peer.currentTerm);</span>
+<span class="fc" id="L121">            }</span>
+<span class="fc" id="L122">            return accepted;</span>
+        }
+
+        public List&lt;String&gt; leaders() {
+<span class="fc" id="L126">            List&lt;String&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L127" title="All 4 branches covered.">            for (Node n : nodes.values()) if (n.state == State.LEADER) out.add(n.id);</span>
+<span class="fc" id="L128">            return out;</span>
+        }
+    }
+
+    static void check(boolean ok) {
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L134">            throw new IllegalStateException(&quot;self-check failed&quot;);</span>
+        }
+<span class="fc" id="L136">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L139">        Cluster c = new Cluster(new Node(&quot;a&quot;), new Node(&quot;b&quot;), new Node(&quot;c&quot;));</span>
+<span class="fc" id="L140">        check(c.elect(&quot;a&quot;) &amp; c.leaders().equals(List.of(&quot;a&quot;)));</span>
+<span class="fc" id="L141">        System.out.println(&quot;Consensus ok&quot;);</span>
+<span class="fc" id="L142">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

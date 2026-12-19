@@ -1,0 +1,5 @@
+flowchart LR
+    C["Closed (calls pass)"] -- "failures >= threshold" --> O["Open (calls rejected, fallback)"]
+    O -- "cool-down elapsed" --> H["Half-open (probe call)"]
+    H -- "probe succeeds" --> C
+    H -- "probe fails" --> O

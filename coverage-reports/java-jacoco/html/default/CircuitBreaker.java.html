@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CircuitBreaker.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">CircuitBreaker.java</span></div><h1>CircuitBreaker.java</h1><pre class="source lang-java linenums">import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+
+/**
+ * Circuit breaker: closed -&gt; open -&gt; half-open around a dependency.
+ *
+ * Production note: add thread safety, use rolling-window/error-rate trip rules,
+ * ignore client (4xx) errors, export state metrics, one breaker per dependency.
+ * Time is in milliseconds from an injectable clock.
+ */
+public class CircuitBreaker {
+
+<span class="fc" id="L13">    public enum State { CLOSED, OPEN, HALF_OPEN }</span>
+
+    public static class CircuitOpenException extends RuntimeException {
+        public CircuitOpenException() {
+<span class="fc" id="L17">            super(&quot;circuit is open&quot;);</span>
+<span class="fc" id="L18">        }</span>
+    }
+
+    private final int failureThreshold;
+    private final long cooldownMs;
+    private final int probeLimit;
+    private final LongSupplier clock;
+<span class="fc" id="L25">    private State state = State.CLOSED;</span>
+    private int failures;
+    private long openedAt;
+    private int probesInFlight;
+    private int rejected;
+
+<span class="fc" id="L31">    public CircuitBreaker(int failureThreshold, long cooldownMs, LongSupplier clock, int probeLimit) {</span>
+<span class="fc bfc" id="L32" title="All 6 branches covered.">        if (failureThreshold &lt;= 0 || probeLimit &lt;= 0 || cooldownMs &lt; 0) {</span>
+<span class="fc" id="L33">            throw new IllegalArgumentException(&quot;invalid breaker configuration&quot;);</span>
+        }
+<span class="fc" id="L35">        this.failureThreshold = failureThreshold;</span>
+<span class="fc" id="L36">        this.cooldownMs = cooldownMs;</span>
+<span class="fc" id="L37">        this.clock = clock;</span>
+<span class="fc" id="L38">        this.probeLimit = probeLimit;</span>
+<span class="fc" id="L39">    }</span>
+
+    public CircuitBreaker(int failureThreshold, long cooldownMs, LongSupplier clock) {
+<span class="fc" id="L42">        this(failureThreshold, cooldownMs, clock, 1);</span>
+<span class="fc" id="L43">    }</span>
+
+    public State state() {
+<span class="fc bfc" id="L46" title="All 4 branches covered.">        if (state == State.OPEN &amp;&amp; clock.getAsLong() - openedAt &gt;= cooldownMs) {</span>
+<span class="fc" id="L47">            state = State.HALF_OPEN;</span>
+<span class="fc" id="L48">            probesInFlight = 0;</span>
+        }
+<span class="fc" id="L50">        return state;</span>
+    }
+
+    public int rejected() {
+<span class="fc" id="L54">        return rejected;</span>
+    }
+
+    private void trip() {
+<span class="fc" id="L58">        state = State.OPEN;</span>
+<span class="fc" id="L59">        openedAt = clock.getAsLong();</span>
+<span class="fc" id="L60">        failures = 0;</span>
+<span class="fc" id="L61">        probesInFlight = 0;</span>
+<span class="fc" id="L62">    }</span>
+
+    public &lt;T&gt; T call(Supplier&lt;T&gt; fn) {
+<span class="fc" id="L65">        return call(fn, null);</span>
+    }
+
+    public &lt;T&gt; T call(Supplier&lt;T&gt; fn, Supplier&lt;T&gt; fallback) {
+<span class="fc" id="L69">        State s = state();</span>
+<span class="fc bfc" id="L70" title="All 6 branches covered.">        if (s == State.OPEN || (s == State.HALF_OPEN &amp;&amp; probesInFlight &gt;= probeLimit)) {</span>
+<span class="fc" id="L71">            rejected++;</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            if (fallback != null) {</span>
+<span class="fc" id="L73">                return fallback.get();</span>
+            }
+<span class="fc" id="L75">            throw new CircuitOpenException();</span>
+        }
+<span class="fc bfc" id="L77" title="All 2 branches covered.">        boolean probe = s == State.HALF_OPEN;</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        if (probe) {</span>
+<span class="fc" id="L79">            probesInFlight++;</span>
+        }
+        T result;
+        try {
+<span class="fc" id="L83">            result = fn.get();</span>
+<span class="fc" id="L84">        } catch (RuntimeException e) {</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">            if (probe) {</span>
+<span class="fc" id="L86">                trip();</span>
+            } else {
+<span class="fc" id="L88">                failures++;</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">                if (failures &gt;= failureThreshold) {</span>
+<span class="fc" id="L90">                    trip();</span>
+                }
+            }
+<span class="fc bfc" id="L93" title="All 2 branches covered.">            if (fallback != null) {</span>
+<span class="fc" id="L94">                return fallback.get();</span>
+            }
+<span class="fc" id="L96">            throw e;</span>
+<span class="fc" id="L97">        }</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">        if (probe) {</span>
+<span class="fc" id="L99">            state = State.CLOSED;</span>
+<span class="fc" id="L100">            probesInFlight = 0;</span>
+        }
+<span class="fc" id="L102">        failures = 0;</span>
+<span class="fc" id="L103">        return result;</span>
+    }
+
+    static void check(boolean ok) {
+<span class="fc bfc" id="L107" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L108">            throw new AssertionError(&quot;self-check failed&quot;);</span>
+        }
+<span class="fc" id="L110">    }</span>
+
+    private static String down() {
+<span class="fc" id="L113">        throw new IllegalStateException(&quot;down&quot;);</span>
+    }
+
+    public static void main(String[] a) {
+<span class="fc" id="L117">        long[] now = {0};</span>
+<span class="fc" id="L118">        CircuitBreaker cb = new CircuitBreaker(2, 10_000, () -&gt; now[0]);</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">        for (int i = 0; i &lt; 2; i++) {</span>
+<span class="fc" id="L120">            check(&quot;fallback&quot;.equals(cb.call(CircuitBreaker::down, () -&gt; &quot;fallback&quot;))); // counted as a failure</span>
+        }
+<span class="fc" id="L122">        check(State.OPEN.equals(cb.state()));</span>
+<span class="fc" id="L123">        now[0] = 10_000;</span>
+<span class="fc" id="L124">        check(&quot;x&quot;.equals(cb.call(() -&gt; &quot;x&quot;)) &amp; State.CLOSED.equals(cb.state()));</span>
+<span class="fc" id="L125">        System.out.println(&quot;CircuitBreaker ok&quot;);</span>
+<span class="fc" id="L126">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

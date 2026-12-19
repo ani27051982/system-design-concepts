@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LoadBalancing.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">LoadBalancing.java</span></div><h1>LoadBalancing.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+/**
+ * Load balancing: round robin, least connections and health checks.
+ *
+ * Round robin cycles through nodes in order; least connections picks the node
+ * with the fewest in-flight requests. Unhealthy nodes are skipped and rejoin on
+ * recovery. If every node is down the balancer throws.
+ *
+ * Production note: run health checks on a timer with failure/success thresholds,
+ * add weights and connection draining, and make the balancer itself redundant.
+ */
+<span class="fc" id="L17">public class LoadBalancing {</span>
+
+    public static class NoHealthyNodesException extends RuntimeException {
+<span class="fc" id="L20">        public NoHealthyNodesException(String m) { super(m); }</span>
+    }
+
+<span class="fc" id="L23">    public enum Strategy { ROUND_ROBIN, LEAST_CONNECTIONS }</span>
+
+    public static class LoadBalancer {
+        private final Strategy strategy;
+        private final List&lt;String&gt; nodes;
+<span class="fc" id="L28">        private final Map&lt;String, Boolean&gt; healthy = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L29">        private final Map&lt;String, Integer&gt; active = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L30">        private int next = 0;</span>
+
+<span class="fc" id="L32">        public LoadBalancer(List&lt;String&gt; nodes, Strategy strategy) {</span>
+<span class="fc" id="L33">            this.strategy = strategy;</span>
+<span class="fc" id="L34">            this.nodes = new ArrayList&lt;&gt;(nodes);</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">            for (String n : nodes) {</span>
+<span class="fc" id="L36">                healthy.put(n, true);</span>
+<span class="fc" id="L37">                active.put(n, 0);</span>
+<span class="fc" id="L38">            }</span>
+<span class="fc" id="L39">        }</span>
+
+<span class="fc" id="L41">        public void markDown(String node) { healthy.put(node, false); }</span>
+
+<span class="fc" id="L43">        public void markUp(String node) { healthy.put(node, true); }</span>
+
+        public void healthCheck(Predicate&lt;String&gt; probe) {
+<span class="fc bfc" id="L46" title="All 2 branches covered.">            for (String n : nodes) {</span>
+<span class="fc" id="L47">                healthy.put(n, probe.test(n));</span>
+<span class="fc" id="L48">            }</span>
+<span class="fc" id="L49">        }</span>
+
+        public List&lt;String&gt; healthyNodes() {
+<span class="fc" id="L52">            List&lt;String&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">            for (String n : nodes) {</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">                if (healthy.get(n)) {</span>
+<span class="fc" id="L55">                    out.add(n);</span>
+                }
+<span class="fc" id="L57">            }</span>
+<span class="fc" id="L58">            return out;</span>
+        }
+
+<span class="fc" id="L61">        public int active(String node) { return active.get(node); }</span>
+
+<span class="fc" id="L63">        public void setActive(String node, int count) { active.put(node, count); }</span>
+
+        public String acquire() {
+<span class="fc" id="L66">            List&lt;String&gt; up = healthyNodes();</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">            if (up.isEmpty()) {</span>
+<span class="fc" id="L68">                throw new NoHealthyNodesException(&quot;all backends are down&quot;);</span>
+            }
+            String node;
+<span class="fc bfc" id="L71" title="All 2 branches covered.">            if (strategy == Strategy.ROUND_ROBIN) {</span>
+<span class="fc" id="L72">                node = pickRoundRobin();</span>
+            } else {
+<span class="fc" id="L74">                node = up.get(0);</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">                for (String n : up) {</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">                    if (active.get(n) &lt; active.get(node)) {</span>
+<span class="fc" id="L77">                        node = n;</span>
+                    }
+<span class="fc" id="L79">                }</span>
+            }
+<span class="fc" id="L81">            active.put(node, active.get(node) + 1);</span>
+<span class="fc" id="L82">            return node;</span>
+        }
+
+        public void release(String node) {
+<span class="fc bfc" id="L86" title="All 2 branches covered.">            if (active.get(node) &lt;= 0) {</span>
+<span class="fc" id="L87">                throw new IllegalStateException(&quot;no in-flight request on &quot; + node);</span>
+            }
+<span class="fc" id="L89">            active.put(node, active.get(node) - 1);</span>
+<span class="fc" id="L90">        }</span>
+
+        private String pickRoundRobin() {
+            // acquire() guarantees at least one healthy node, so this terminates.
+            while (true) {
+<span class="fc" id="L95">                String node = nodes.get(next % nodes.size());</span>
+<span class="fc" id="L96">                next = (next + 1) % nodes.size();</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">                if (healthy.get(node)) {</span>
+<span class="fc" id="L98">                    return node;</span>
+                }
+<span class="fc" id="L100">            }</span>
+        }
+    }
+
+    public static void main(String[] a) {
+<span class="fc" id="L105">        LoadBalancer lb = new LoadBalancer(List.of(&quot;a&quot;, &quot;b&quot;, &quot;c&quot;), Strategy.ROUND_ROBIN);</span>
+<span class="fc" id="L106">        lb.markDown(&quot;b&quot;);</span>
+<span class="fc" id="L107">        String one = lb.acquire();</span>
+<span class="fc" id="L108">        String two = lb.acquire();</span>
+<span class="fc" id="L109">        System.out.println(&quot;LoadBalancing ok: &quot; + one + &quot;, &quot; + two);</span>
+<span class="fc" id="L110">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

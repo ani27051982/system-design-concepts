@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MessageQueues.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">MessageQueues.java</span></div><h1>MessageQueues.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.LongSupplier;
+
+/**
+ * SQS-style queue: visibility timeout, ack, redelivery, max receive count, DLQ.
+ *
+ * Production note: persist messages, shard, long-poll, make consumers idempotent
+ * (duplicates are normal), alarm on DLQ depth, support change-visibility.
+ * Time is in milliseconds from an injectable clock.
+ */
+<span class="fc" id="L14">public class MessageQueues {</span>
+
+    public static class Message {
+        public final long id;
+        public final String body;
+        public int receiveCount;
+        public String receipt;
+        long visibleAt;
+
+<span class="fc" id="L23">        Message(long id, String body) {</span>
+<span class="fc" id="L24">            this.id = id;</span>
+<span class="fc" id="L25">            this.body = body;</span>
+<span class="fc" id="L26">        }</span>
+    }
+
+    public static class Queue {
+        private final LongSupplier clock;
+        private final long visibilityTimeoutMs;
+        private final int maxReceiveCount;
+        private final Queue deadLetter;
+<span class="fc" id="L34">        private final List&lt;Message&gt; messages = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L35">        private final Map&lt;String, Message&gt; byReceipt = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L36">        private long nextId = 1;</span>
+<span class="fc" id="L37">        private long nextReceipt = 1;</span>
+
+<span class="fc" id="L39">        public Queue(LongSupplier clock, long visibilityTimeoutMs, int maxReceiveCount, Queue deadLetter) {</span>
+<span class="fc bfc" id="L40" title="All 4 branches covered.">            if (visibilityTimeoutMs &lt;= 0 || maxReceiveCount &lt; 1) {</span>
+<span class="fc" id="L41">                throw new IllegalArgumentException(&quot;visibilityTimeout &gt; 0 and maxReceiveCount &gt;= 1 required&quot;);</span>
+            }
+<span class="fc" id="L43">            this.clock = clock;</span>
+<span class="fc" id="L44">            this.visibilityTimeoutMs = visibilityTimeoutMs;</span>
+<span class="fc" id="L45">            this.maxReceiveCount = maxReceiveCount;</span>
+<span class="fc" id="L46">            this.deadLetter = deadLetter;</span>
+<span class="fc" id="L47">        }</span>
+
+        public Queue(LongSupplier clock) {
+<span class="fc" id="L50">            this(clock, 30_000, 3, null);</span>
+<span class="fc" id="L51">        }</span>
+
+        public long send(String body) {
+<span class="fc" id="L54">            Message m = new Message(nextId++, body);</span>
+<span class="fc" id="L55">            messages.add(m);</span>
+<span class="fc" id="L56">            return m.id;</span>
+        }
+
+        public List&lt;Message&gt; receive(int max) {
+<span class="fc" id="L60">            long now = clock.getAsLong();</span>
+<span class="fc" id="L61">            List&lt;Message&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L62" title="All 2 branches covered.">            for (Message m : new ArrayList&lt;&gt;(messages)) {</span>
+<span class="fc bfc" id="L63" title="All 2 branches covered.">                if (out.size() &gt;= max) {</span>
+<span class="fc" id="L64">                    break;</span>
+                }
+<span class="fc bfc" id="L66" title="All 2 branches covered.">                if (m.visibleAt &gt; now) {</span>
+<span class="fc" id="L67">                    continue;</span>
+                }
+<span class="fc bfc" id="L69" title="All 2 branches covered.">                if (m.receiveCount &gt;= maxReceiveCount) {</span>
+<span class="fc" id="L70">                    moveToDeadLetter(m);</span>
+<span class="fc" id="L71">                    continue;</span>
+                }
+<span class="fc" id="L73">                m.receiveCount++;</span>
+<span class="fc" id="L74">                m.visibleAt = now + visibilityTimeoutMs;</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">                if (m.receipt != null) {</span>
+<span class="fc" id="L76">                    byReceipt.remove(m.receipt); // invalidate the previous delivery</span>
+                }
+<span class="fc" id="L78">                m.receipt = &quot;r&quot; + nextReceipt++;</span>
+<span class="fc" id="L79">                byReceipt.put(m.receipt, m);</span>
+<span class="fc" id="L80">                out.add(m);</span>
+<span class="fc" id="L81">            }</span>
+<span class="fc" id="L82">            return out;</span>
+        }
+
+        private void moveToDeadLetter(Message m) {
+<span class="fc" id="L86">            messages.remove(m);</span>
+<span class="fc" id="L87">            byReceipt.remove(m.receipt);</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">            if (deadLetter != null) {</span>
+<span class="fc" id="L89">                deadLetter.send(m.body);</span>
+            }
+<span class="fc" id="L91">        }</span>
+
+        /** Delete the message; false if the receipt is unknown or superseded. */
+        public boolean ack(String receipt) {
+<span class="fc" id="L95">            Message m = byReceipt.remove(receipt);</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">            if (m == null) {</span>
+<span class="fc" id="L97">                return false;</span>
+            }
+<span class="fc" id="L99">            messages.remove(m);</span>
+<span class="fc" id="L100">            return true;</span>
+        }
+
+        public int depth() {
+<span class="fc" id="L104">            return messages.size();</span>
+        }
+
+        public int visible() {
+<span class="fc" id="L108">            long now = clock.getAsLong();</span>
+<span class="fc" id="L109">            int n = 0;</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            for (Message m : messages) {</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">                if (m.visibleAt &lt;= now) {</span>
+<span class="fc" id="L112">                    n++;</span>
+                }
+<span class="fc" id="L114">            }</span>
+<span class="fc" id="L115">            return n;</span>
+        }
+
+        /** Move exhausted, currently visible messages to the DLQ. */
+        public int sweep() {
+<span class="fc" id="L120">            long now = clock.getAsLong();</span>
+<span class="fc" id="L121">            List&lt;Message&gt; dead = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">            for (Message m : messages) {</span>
+<span class="fc bfc" id="L123" title="All 4 branches covered.">                if (m.visibleAt &lt;= now &amp;&amp; m.receiveCount &gt;= maxReceiveCount) {</span>
+<span class="fc" id="L124">                    dead.add(m);</span>
+                }
+<span class="fc" id="L126">            }</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">            for (Message m : dead) {</span>
+<span class="fc" id="L128">                moveToDeadLetter(m);</span>
+<span class="fc" id="L129">            }</span>
+<span class="fc" id="L130">            return dead.size();</span>
+        }
+    }
+
+    static void check(boolean ok) {
+<span class="fc bfc" id="L135" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L136">            throw new AssertionError(&quot;self-check failed&quot;);</span>
+        }
+<span class="fc" id="L138">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L141">        long[] t = {0};</span>
+<span class="fc" id="L142">        LongSupplier clock = () -&gt; t[0];</span>
+<span class="fc" id="L143">        Queue dlq = new Queue(clock);</span>
+<span class="fc" id="L144">        Queue q = new Queue(clock, 10_000, 2, dlq);</span>
+<span class="fc" id="L145">        q.send(&quot;poison&quot;);</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        for (int i = 0; i &lt; 2; i++) {</span>
+<span class="fc" id="L147">            check(Integer.valueOf(q.receive(1).size()).equals(1));</span>
+<span class="fc" id="L148">            t[0] += 10_000;</span>
+        }
+<span class="fc" id="L150">        check(q.receive(1).isEmpty() &amp; Integer.valueOf(q.depth()).equals(0) &amp; Integer.valueOf(dlq.depth()).equals(1));</span>
+<span class="fc" id="L151">        System.out.println(&quot;MessageQueues ok&quot;);</span>
+<span class="fc" id="L152">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

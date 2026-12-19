@@ -1,0 +1,8 @@
+flowchart TD
+    A["App"] -->|"1. get"| C["LRU cache with TTL"]
+    C -->|"hit"| A
+    C -->|"2. miss"| S[("Source of truth")]
+    S -->|"3. value"| A
+    A -->|"4. fill"| C
+    A -.->|"write-through: write both"| S
+    C -.->|"write-back: flush dirty on evict"| S

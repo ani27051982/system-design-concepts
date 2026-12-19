@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SqlVsNosql.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">SqlVsNosql.java</span></div><h1>SqlVsNosql.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * SQL vs NoSQL: normalized tables with a join versus embedded documents.
+ *
+ * The same data (users and orders) is modelled two ways with an operation counter where one
+ * row/document read or write costs 1 op. NormalizedStore reads an order plus its user in 2 ops
+ * (a join), renames a user in 1 op and enforces the foreign key. EmbeddedStore reads in 1 op but
+ * a rename rewrites every document embedding the user (1 op per copy), and a missed copy is stale.
+ *
+ * Production note: real engines add indexes, planners, transactions and schema enforcement;
+ * document stores batch or asynchronously fan out updates and tolerate temporarily stale copies.
+ */
+<span class="fc" id="L17">public class SqlVsNosql {</span>
+
+<span class="fc" id="L19">    public static class Ops {</span>
+<span class="fc" id="L20">        public int count = 0;</span>
+
+        public void reset() {
+<span class="fc" id="L23">            count = 0;</span>
+<span class="fc" id="L24">        }</span>
+    }
+
+    public static class OrderView {
+        public final int orderId;
+        public final String item;
+        public final String userName;
+
+<span class="fc" id="L32">        OrderView(int orderId, String item, String userName) {</span>
+<span class="fc" id="L33">            this.orderId = orderId;</span>
+<span class="fc" id="L34">            this.item = item;</span>
+<span class="fc" id="L35">            this.userName = userName;</span>
+<span class="fc" id="L36">        }</span>
+    }
+
+<span class="fc" id="L39">    public static class NormalizedStore {</span>
+<span class="fc" id="L40">        public final Ops ops = new Ops();</span>
+<span class="fc" id="L41">        public final Map&lt;Integer, String&gt; users = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L42">        private final Map&lt;Integer, int[]&gt; orderUser = new HashMap&lt;&gt;(); // orderId -&gt; {userId}</span>
+<span class="fc" id="L43">        private final Map&lt;Integer, String&gt; orderItem = new HashMap&lt;&gt;();</span>
+
+        public void addUser(int userId, String name) {
+<span class="fc" id="L46">            users.put(userId, name);</span>
+<span class="fc" id="L47">            ops.count++;</span>
+<span class="fc" id="L48">        }</span>
+
+        public void addOrder(int orderId, int userId, String item) {
+<span class="fc" id="L51">            ops.count++; // foreign-key check reads the users row</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">            if (!users.containsKey(userId)) {</span>
+<span class="fc" id="L53">                throw new IllegalArgumentException(&quot;foreign key violation: no user &quot; + userId);</span>
+            }
+<span class="fc" id="L55">            orderUser.put(orderId, new int[] {userId});</span>
+<span class="fc" id="L56">            orderItem.put(orderId, item);</span>
+<span class="fc" id="L57">            ops.count++;</span>
+<span class="fc" id="L58">        }</span>
+
+        public boolean hasOrder(int orderId) {
+<span class="fc" id="L61">            return orderUser.containsKey(orderId);</span>
+        }
+
+        public OrderView getOrderWithUser(int orderId) {
+<span class="fc" id="L65">            int[] u = orderUser.get(orderId);</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">            if (u == null) {</span>
+<span class="fc" id="L67">                throw new IllegalArgumentException(&quot;no order &quot; + orderId);</span>
+            }
+<span class="fc" id="L69">            ops.count++;</span>
+<span class="fc" id="L70">            String name = users.get(u[0]);</span>
+<span class="fc" id="L71">            ops.count++; // the join</span>
+<span class="fc" id="L72">            return new OrderView(orderId, orderItem.get(orderId), name);</span>
+        }
+
+        /** Renames a user; returns number of rows touched. */
+        public int renameUser(int userId, String newName) {
+<span class="fc bfc" id="L77" title="All 2 branches covered.">            if (!users.containsKey(userId)) {</span>
+<span class="fc" id="L78">                throw new IllegalArgumentException(&quot;no user &quot; + userId);</span>
+            }
+<span class="fc" id="L80">            users.put(userId, newName);</span>
+<span class="fc" id="L81">            ops.count++;</span>
+<span class="fc" id="L82">            return 1;</span>
+        }
+    }
+
+<span class="fc" id="L86">    public static class EmbeddedStore {</span>
+<span class="fc" id="L87">        public final Ops ops = new Ops();</span>
+<span class="fc" id="L88">        private final Map&lt;Integer, String[]&gt; docs = new HashMap&lt;&gt;(); // {userId, userName, item}</span>
+
+        public void addOrder(int orderId, int userId, String userName, String item) {
+<span class="fc" id="L91">            docs.put(orderId, new String[] {String.valueOf(userId), userName, item});</span>
+<span class="fc" id="L92">            ops.count++;</span>
+<span class="fc" id="L93">        }</span>
+
+        public OrderView getOrderWithUser(int orderId) {
+<span class="fc" id="L96">            String[] d = docs.get(orderId);</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">            if (d == null) {</span>
+<span class="fc" id="L98">                throw new IllegalArgumentException(&quot;no order &quot; + orderId);</span>
+            }
+<span class="fc" id="L100">            ops.count++;</span>
+<span class="fc" id="L101">            return new OrderView(orderId, d[2], d[1]);</span>
+        }
+
+        /** Renames in every embedded copy; returns number of documents rewritten. */
+        public int renameUser(int userId, String newName) {
+<span class="fc" id="L106">            int touched = 0;</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">            for (String[] d : docs.values()) {</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">                if (d[0].equals(String.valueOf(userId))) {</span>
+<span class="fc" id="L109">                    d[1] = newName;</span>
+<span class="fc" id="L110">                    ops.count++;</span>
+<span class="fc" id="L111">                    touched++;</span>
+                }
+<span class="fc" id="L113">            }</span>
+<span class="fc" id="L114">            return touched;</span>
+        }
+
+        public List&lt;String&gt; namesForUser(int userId) {
+<span class="fc" id="L118">            List&lt;String&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            for (String[] d : docs.values()) {</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">                if (d[0].equals(String.valueOf(userId))) {</span>
+<span class="fc" id="L121">                    out.add(d[1]);</span>
+                }
+<span class="fc" id="L123">            }</span>
+<span class="fc" id="L124">            return out;</span>
+        }
+    }
+
+    static void check(Object expected, Object actual, String message) {
+<span class="fc bfc" id="L129" title="All 2 branches covered.">        if (!java.util.Objects.equals(expected, actual)) {</span>
+<span class="fc" id="L130">            throw new AssertionError(message);</span>
+        }
+<span class="fc" id="L132">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L135">        NormalizedStore n = new NormalizedStore();</span>
+<span class="fc" id="L136">        EmbeddedStore e = new EmbeddedStore();</span>
+<span class="fc" id="L137">        n.addUser(1, &quot;Ann&quot;);</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        for (int i = 0; i &lt; 3; i++) {</span>
+<span class="fc" id="L139">            n.addOrder(i, 1, &quot;book&quot;);</span>
+<span class="fc" id="L140">            e.addOrder(i, 1, &quot;Ann&quot;, &quot;book&quot;);</span>
+        }
+<span class="fc" id="L142">        n.ops.reset();</span>
+<span class="fc" id="L143">        e.ops.reset();</span>
+<span class="fc" id="L144">        n.getOrderWithUser(0);</span>
+<span class="fc" id="L145">        e.getOrderWithUser(0);</span>
+<span class="fc" id="L146">        check(2, n.ops.count, &quot;unexpected op counts&quot;);</span>
+<span class="fc" id="L147">        check(1, e.ops.count, &quot;unexpected op counts&quot;);</span>
+<span class="fc" id="L148">        System.out.println(&quot;SqlVsNosql ok&quot;);</span>
+<span class="fc" id="L149">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

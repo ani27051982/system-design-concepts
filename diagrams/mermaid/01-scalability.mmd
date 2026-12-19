@@ -1,0 +1,8 @@
+flowchart LR
+    U["Client"] --> R["Router"]
+    R -->|"round robin"| A1["App 1"]
+    R -->|"round robin"| A2["App 2"]
+    R -->|"round robin"| A3["App 3 (new)"]
+    A1 --> S[("Shared session store")]
+    A2 --> S
+    A3 --> S

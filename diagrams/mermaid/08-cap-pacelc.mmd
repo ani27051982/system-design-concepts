@@ -1,0 +1,8 @@
+flowchart TD
+    W["write k=v (W=2)"] --> R0["replica 0: v1"]
+    W --> R1["replica 1: v1"]
+    R2["replica 2: old"]
+    RD["read (R=2)"] --> R1
+    RD --> R2
+    RD --> M["return highest version: v1"]
+    P["partition: fewer than R reachable"] --> E["QuorumError (choose C over A)"]

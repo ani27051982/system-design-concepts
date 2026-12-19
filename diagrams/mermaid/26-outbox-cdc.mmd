@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant S as Service
+    participant D as Database
+    participant R as Relay
+    participant B as Broker
+    participant C as Consumer
+    S->>D: BEGIN, insert order + outbox row, COMMIT
+    R->>D: read unsent outbox rows
+    R->>B: publish event
+    R->>D: mark row sent
+    B->>C: deliver event
+    C->>C: skip if event id already seen

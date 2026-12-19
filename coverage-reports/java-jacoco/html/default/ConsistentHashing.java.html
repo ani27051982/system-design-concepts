@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ConsistentHashing.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">ConsistentHashing.java</span></div><h1>ConsistentHashing.java</h1><pre class="source lang-java linenums">import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * Consistent hashing: a hash ring with virtual nodes.
+ *
+ * Nodes and keys are hashed onto one circle; a key belongs to the first node
+ * clockwise from its position. Adding or removing a node only moves the keys in
+ * the arc it gains or loses (about 1/N), unlike hash % N. Each physical node is
+ * placed many times (virtual nodes) so load averages out. The hash is MD5 based
+ * (first 8 bytes, compared unsigned) so it is stable across runs and languages.
+ *
+ * Production note: use a faster non-cryptographic hash (xxHash/Murmur3), weight
+ * vnode counts by capacity, replicate to the next distinct nodes, and stream data
+ * in the background while both owners serve reads.
+ */
+<span class="fc" id="L23">public class ConsistentHashing {</span>
+
+    public static class EmptyRingException extends RuntimeException {
+<span class="fc" id="L26">        public EmptyRingException(String m) { super(m); }</span>
+    }
+
+    public static long stableHash(String value) {
+<span class="fc" id="L30">        return digestLong(&quot;MD5&quot;, value);</span>
+    }
+
+    static long digestLong(String algorithm, String value) {
+        try {
+<span class="fc" id="L35">            byte[] d = MessageDigest.getInstance(algorithm).digest(value.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L36">            long h = 0;</span>
+<span class="fc bfc" id="L37" title="All 2 branches covered.">            for (int i = 0; i &lt; 8; i++) {</span>
+<span class="fc" id="L38">                h = (h &lt;&lt; 8) | (d[i] &amp; 0xffL);</span>
+            }
+<span class="fc" id="L40">            return h;</span>
+<span class="fc" id="L41">        } catch (Exception e) {</span>
+<span class="fc" id="L42">            throw new IllegalStateException(e);</span>
+        }
+    }
+
+    public static class HashRing {
+        private final int vnodes;
+<span class="fc" id="L48">        private final TreeMap&lt;Long, String&gt; ring = new TreeMap&lt;&gt;(Long::compareUnsigned);</span>
+<span class="fc" id="L49">        private final Set&lt;String&gt; nodes = new LinkedHashSet&lt;&gt;();</span>
+
+<span class="fc" id="L51">        public HashRing(int vnodes) {</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">            if (vnodes &lt;= 0) {</span>
+<span class="fc" id="L53">                throw new IllegalArgumentException(&quot;vnodes must be positive&quot;);</span>
+            }
+<span class="fc" id="L55">            this.vnodes = vnodes;</span>
+<span class="fc" id="L56">        }</span>
+
+<span class="fc" id="L58">        public List&lt;String&gt; nodes() { return new ArrayList&lt;&gt;(nodes); }</span>
+
+        public void addNode(String node) {
+<span class="fc bfc" id="L61" title="All 2 branches covered.">            if (!nodes.add(node)) {</span>
+<span class="fc" id="L62">                throw new IllegalArgumentException(&quot;node already present: &quot; + node);</span>
+            }
+<span class="fc bfc" id="L64" title="All 2 branches covered.">            for (int i = 0; i &lt; vnodes; i++) {</span>
+<span class="fc" id="L65">                ring.put(stableHash(node + &quot;#&quot; + i), node);</span>
+            }
+<span class="fc" id="L67">        }</span>
+
+        public void removeNode(String node) {
+<span class="fc bfc" id="L70" title="All 2 branches covered.">            if (!nodes.remove(node)) {</span>
+<span class="fc" id="L71">                throw new IllegalArgumentException(&quot;unknown node: &quot; + node);</span>
+            }
+<span class="fc" id="L73">            ring.values().removeIf(n -&gt; n.equals(node));</span>
+<span class="fc" id="L74">        }</span>
+
+        private Map.Entry&lt;Long, String&gt; after(long position) {
+<span class="fc" id="L77">            Map.Entry&lt;Long, String&gt; e = ring.higherEntry(position);</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            return e != null ? e : ring.firstEntry();</span>
+        }
+
+        public String getNode(String key) {
+<span class="fc bfc" id="L82" title="All 2 branches covered.">            if (ring.isEmpty()) {</span>
+<span class="fc" id="L83">                throw new EmptyRingException(&quot;ring has no nodes&quot;);</span>
+            }
+<span class="fc" id="L85">            return after(stableHash(key)).getValue();</span>
+        }
+
+        /** First {@code count} distinct nodes clockwise (e.g. a replica set). */
+        public List&lt;String&gt; getNodes(String key, int count) {
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            if (ring.isEmpty()) {</span>
+<span class="fc" id="L91">                throw new EmptyRingException(&quot;ring has no nodes&quot;);</span>
+            }
+<span class="fc" id="L93">            int want = Math.min(count, nodes.size());</span>
+<span class="fc" id="L94">            List&lt;String&gt; found = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L95">            long pos = stableHash(key);</span>
+            // every node owns at least one vnode, so `want` distinct nodes are always reachable
+<span class="fc bfc" id="L97" title="All 2 branches covered.">            while (found.size() &lt; want) {</span>
+<span class="fc" id="L98">                Map.Entry&lt;Long, String&gt; e = after(pos);</span>
+<span class="fc" id="L99">                pos = e.getKey();</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">                if (!found.contains(e.getValue())) {</span>
+<span class="fc" id="L101">                    found.add(e.getValue());</span>
+                }
+<span class="fc" id="L103">            }</span>
+<span class="fc" id="L104">            return found;</span>
+        }
+    }
+
+    public static void main(String[] a) {
+<span class="fc" id="L109">        HashRing ring = new HashRing(100);</span>
+<span class="fc" id="L110">        ring.addNode(&quot;a&quot;);</span>
+<span class="fc" id="L111">        ring.addNode(&quot;b&quot;);</span>
+<span class="fc" id="L112">        ring.addNode(&quot;c&quot;);</span>
+<span class="fc" id="L113">        System.out.println(&quot;ConsistentHashing ok: user:1 -&gt; &quot; + ring.getNode(&quot;user:1&quot;));</span>
+<span class="fc" id="L114">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

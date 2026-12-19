@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant C as Client
+    participant S as Idempotency store
+    participant Op as Operation
+    C->>S: request (key K, body hash H)
+    alt K unseen or expired
+        S->>Op: execute once
+        Op-->>S: result
+        S-->>C: result (stored under K)
+    else K seen, same H
+        S-->>C: replay stored result
+    else K seen, different H
+        S-->>C: conflict (422)
+    end

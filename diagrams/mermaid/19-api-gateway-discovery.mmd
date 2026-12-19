@@ -1,0 +1,8 @@
+flowchart TD
+    C["Client"] --> G{"Gateway"}
+    G -->|"bad token"| E1["401"]
+    G -->|"no route"| E2["404"]
+    G --> R["Registry lookup"]
+    R -->|"no live instance"| E3["503"]
+    R -->|"round robin"| I["Service instance"]
+    I -.->|"heartbeat"| R

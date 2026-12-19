@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Caching.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Caching.java</span></div><h1>Caching.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+
+/**
+ * Caching: LRU cache with TTL, plus cache-aside, write-through, write-back.
+ *
+ * A bounded LRU cache (reads refresh recency, least recently used is evicted)
+ * with optional TTL: an entry is valid while now &amp;lt; storedAt + ttl, so it
+ * expires exactly at the boundary. Null means &quot;miss&quot;, so values must be non-null.
+ *
+ * Production note: use a shared cache (Redis/Memcached) for coherence across app
+ * servers, add stampede protection, jittered TTLs and metrics, and make
+ * write-back durable (a crash here loses unflushed writes).
+ */
+<span class="fc" id="L24">public class Caching {</span>
+
+    public static class LruCache&lt;K, V&gt; {
+        private static final class Entry&lt;V&gt; {
+            final V value;
+            final long expires; // Long.MAX_VALUE means never
+<span class="fc" id="L30">            Entry(V value, long expires) { this.value = value; this.expires = expires; }</span>
+        }
+
+        private final int capacity;
+        private final long ttl; // &lt;= 0 means no TTL
+        private final LongSupplier clock;
+        private final BiConsumer&lt;K, V&gt; onEvict;
+<span class="fc" id="L37">        private final LinkedHashMap&lt;K, Entry&lt;V&gt;&gt; data = new LinkedHashMap&lt;&gt;();</span>
+
+<span class="fc" id="L39">        public LruCache(int capacity, long ttl, LongSupplier clock, BiConsumer&lt;K, V&gt; onEvict) {</span>
+<span class="fc bfc" id="L40" title="All 2 branches covered.">            if (capacity &lt;= 0) {</span>
+<span class="fc" id="L41">                throw new IllegalArgumentException(&quot;capacity must be positive&quot;);</span>
+            }
+<span class="fc" id="L43">            this.capacity = capacity;</span>
+<span class="fc" id="L44">            this.ttl = ttl;</span>
+<span class="fc" id="L45">            this.clock = clock;</span>
+<span class="fc" id="L46">            this.onEvict = onEvict;</span>
+<span class="fc" id="L47">        }</span>
+
+        public LruCache(int capacity) {
+<span class="fc" id="L50">            this(capacity, 0, () -&gt; 0L, null);</span>
+<span class="fc" id="L51">        }</span>
+
+        private void drop(K key) {
+<span class="fc" id="L54">            Entry&lt;V&gt; e = data.remove(key);</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">            if (onEvict != null) {</span>
+<span class="fc" id="L56">                onEvict.accept(key, e.value);</span>
+            }
+<span class="fc" id="L58">        }</span>
+
+        /** Returns the value or null on a miss (absent or expired). */
+        public V get(K key) {
+<span class="fc" id="L62">            Entry&lt;V&gt; e = data.get(key);</span>
+<span class="fc bfc" id="L63" title="All 2 branches covered.">            if (e == null) {</span>
+<span class="fc" id="L64">                return null;</span>
+            }
+<span class="fc bfc" id="L66" title="All 2 branches covered.">            if (clock.getAsLong() &gt;= e.expires) {</span>
+<span class="fc" id="L67">                drop(key);</span>
+<span class="fc" id="L68">                return null;</span>
+            }
+<span class="fc" id="L70">            data.remove(key);</span>
+<span class="fc" id="L71">            data.put(key, e); // most recently used</span>
+<span class="fc" id="L72">            return e.value;</span>
+        }
+
+        public void put(K key, V value) {
+<span class="fc bfc" id="L76" title="All 2 branches covered.">            if (value == null) {</span>
+<span class="fc" id="L77">                throw new IllegalArgumentException(&quot;null values are not cacheable&quot;);</span>
+            }
+<span class="fc bfc" id="L79" title="All 2 branches covered.">            long expires = ttl &gt; 0 ? clock.getAsLong() + ttl : Long.MAX_VALUE;</span>
+<span class="fc" id="L80">            data.remove(key);</span>
+<span class="fc" id="L81">            data.put(key, new Entry&lt;&gt;(value, expires));</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">            while (data.size() &gt; capacity) {</span>
+<span class="fc" id="L83">                Iterator&lt;K&gt; it = data.keySet().iterator();</span>
+<span class="fc" id="L84">                drop(it.next()); // least recently used</span>
+<span class="fc" id="L85">            }</span>
+<span class="fc" id="L86">        }</span>
+
+<span class="fc" id="L88">        public List&lt;K&gt; keys() { return new ArrayList&lt;&gt;(data.keySet()); }</span>
+
+<span class="fc" id="L90">        public int size() { return data.size(); }</span>
+    }
+
+    public static class CacheAside&lt;K, V&gt; {
+        public final LruCache&lt;K, V&gt; cache;
+        private final Function&lt;K, V&gt; source;
+<span class="fc" id="L96">        public int sourceCalls = 0;</span>
+
+<span class="fc" id="L98">        public CacheAside(LruCache&lt;K, V&gt; cache, Function&lt;K, V&gt; source) {</span>
+<span class="fc" id="L99">            this.cache = cache;</span>
+<span class="fc" id="L100">            this.source = source;</span>
+<span class="fc" id="L101">        }</span>
+
+        public V get(K key) {
+<span class="fc" id="L104">            V v = cache.get(key);</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">            if (v == null) {</span>
+<span class="fc" id="L106">                sourceCalls++;</span>
+<span class="fc" id="L107">                v = source.apply(key);</span>
+<span class="fc" id="L108">                cache.put(key, v);</span>
+            }
+<span class="fc" id="L110">            return v;</span>
+        }
+    }
+
+    public static class WriteThrough&lt;K, V&gt; {
+        public final LruCache&lt;K, V&gt; cache;
+        private final Map&lt;K, V&gt; store;
+<span class="fc" id="L117">        public int storeWrites = 0;</span>
+
+<span class="fc" id="L119">        public WriteThrough(LruCache&lt;K, V&gt; cache, Map&lt;K, V&gt; store) {</span>
+<span class="fc" id="L120">            this.cache = cache;</span>
+<span class="fc" id="L121">            this.store = store;</span>
+<span class="fc" id="L122">        }</span>
+
+        public void put(K key, V value) {
+<span class="fc" id="L125">            store.put(key, value);</span>
+<span class="fc" id="L126">            storeWrites++;</span>
+<span class="fc" id="L127">            cache.put(key, value);</span>
+<span class="fc" id="L128">        }</span>
+
+        public V get(K key) {
+<span class="fc" id="L131">            V v = cache.get(key);</span>
+<span class="fc bfc" id="L132" title="All 2 branches covered.">            if (v == null) {</span>
+<span class="fc" id="L133">                v = store.get(key);</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">                if (v != null) {</span>
+<span class="fc" id="L135">                    cache.put(key, v);</span>
+                }
+            }
+<span class="fc" id="L138">            return v;</span>
+        }
+    }
+
+    public static class WriteBack&lt;K, V&gt; {
+        public final LruCache&lt;K, V&gt; cache;
+        private final Map&lt;K, V&gt; store;
+<span class="fc" id="L145">        public final Set&lt;K&gt; dirty = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L146">        public int storeWrites = 0;</span>
+
+<span class="fc" id="L148">        public WriteBack(int capacity, Map&lt;K, V&gt; store) {</span>
+<span class="fc" id="L149">            this.store = store;</span>
+<span class="fc" id="L150">            this.cache = new LruCache&lt;&gt;(capacity, 0, () -&gt; 0L, this::evicted);</span>
+<span class="fc" id="L151">        }</span>
+
+        private void evicted(K key, V value) {
+<span class="fc bfc" id="L154" title="All 2 branches covered.">            if (dirty.remove(key)) {</span>
+<span class="fc" id="L155">                store.put(key, value);</span>
+<span class="fc" id="L156">                storeWrites++;</span>
+            }
+<span class="fc" id="L158">        }</span>
+
+        public void put(K key, V value) {
+<span class="fc" id="L161">            dirty.add(key);</span>
+<span class="fc" id="L162">            cache.put(key, value);</span>
+<span class="fc" id="L163">        }</span>
+
+        public V get(K key) {
+<span class="fc" id="L166">            V v = cache.get(key);</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">            if (v == null) {</span>
+<span class="fc" id="L168">                v = store.get(key);</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">                if (v != null) {</span>
+<span class="fc" id="L170">                    cache.put(key, v);</span>
+                }
+            }
+<span class="fc" id="L173">            return v;</span>
+        }
+
+        public int flush() {
+<span class="fc" id="L177">            int n = 0;</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">            for (K key : new ArrayList&lt;&gt;(dirty)) {</span>
+<span class="fc" id="L179">                V v = cache.get(key); // dirty keys are always resident (eviction cleans them)</span>
+<span class="fc" id="L180">                store.put(key, v);</span>
+<span class="fc" id="L181">                storeWrites++;</span>
+<span class="fc" id="L182">                n++;</span>
+<span class="fc" id="L183">            }</span>
+<span class="fc" id="L184">            dirty.clear();</span>
+<span class="fc" id="L185">            return n;</span>
+        }
+    }
+
+    public static void main(String[] a) {
+<span class="fc" id="L190">        LruCache&lt;String, Integer&gt; c = new LruCache&lt;&gt;(2);</span>
+<span class="fc" id="L191">        c.put(&quot;a&quot;, 1);</span>
+<span class="fc" id="L192">        c.put(&quot;b&quot;, 2);</span>
+<span class="fc" id="L193">        c.get(&quot;a&quot;);</span>
+<span class="fc" id="L194">        c.put(&quot;c&quot;, 3);</span>
+<span class="fc" id="L195">        System.out.println(&quot;Caching ok: b=&quot; + c.get(&quot;b&quot;) + &quot;, a=&quot; + c.get(&quot;a&quot;));</span>
+<span class="fc" id="L196">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

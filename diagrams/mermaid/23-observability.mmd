@@ -1,0 +1,8 @@
+flowchart LR
+    R["Request"] --> S1["Span: request"]
+    S1 --> S2["Span: db query"]
+    S1 --> L["Structured log"]
+    S2 --> L
+    L -->|"correlation_id = trace_id"| T["Trace view"]
+    S1 -->|"duration"| H["Histogram"]
+    H --> P["p50, p95, p99"]

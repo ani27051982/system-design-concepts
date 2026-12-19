@@ -1,0 +1,6 @@
+flowchart LR
+    K["Key"] -->|"stable hash"| P["Position on ring"]
+    P -->|"first vnode clockwise"| V["Virtual node"]
+    V --> N1["Node 1"]
+    V --> N2["Node 2"]
+    V --> N3["Node 3 (new: takes only its arcs)"]

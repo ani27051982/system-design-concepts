@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SearchInvertedIndex.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">SearchInvertedIndex.java</span></div><h1>SearchInvertedIndex.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Full-text search in miniature: analyzer (lowercase, stop words, tiny stemmer),
+ * inverted index and BM25 ranking.
+ *
+ * Production note: use Lucene/Elasticsearch/OpenSearch: a real stemmer, positional postings
+ * for phrases, compressed on-disk segments, sharding and field boosts.
+ */
+<span class="fc" id="L20">public class SearchInvertedIndex {</span>
+<span class="fc" id="L21">    static final Set&lt;String&gt; STOP_WORDS = new HashSet&lt;&gt;(Arrays.asList(</span>
+            &quot;a&quot;, &quot;an&quot;, &quot;the&quot;, &quot;and&quot;, &quot;or&quot;, &quot;of&quot;, &quot;to&quot;, &quot;in&quot;, &quot;is&quot;, &quot;are&quot;, &quot;was&quot;, &quot;were&quot;,
+            &quot;it&quot;, &quot;for&quot;, &quot;on&quot;, &quot;with&quot;, &quot;as&quot;, &quot;at&quot;, &quot;by&quot;, &quot;be&quot;, &quot;this&quot;, &quot;that&quot;));
+<span class="fc" id="L24">    private static final Pattern TOKEN = Pattern.compile(&quot;[a-z0-9]+&quot;);</span>
+
+    private static String undouble(String w) {
+<span class="fc" id="L27">        int n = w.length();</span>
+<span class="fc bfc" id="L28" title="All 4 branches covered.">        if (w.charAt(n - 1) == w.charAt(n - 2) &amp;&amp; &quot;lsz&quot;.indexOf(w.charAt(n - 1)) &lt; 0) {</span>
+<span class="fc" id="L29">            return w.substring(0, n - 1);</span>
+        }
+<span class="fc" id="L31">        return w;</span>
+    }
+
+    /** Tiny suffix stripper: sses, ies, ing, ed, plural s. */
+    public static String stem(String w) {
+<span class="fc" id="L36">        int n = w.length();</span>
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        if (n &lt;= 3) return w;</span>
+<span class="fc bfc" id="L38" title="All 2 branches covered.">        if (w.endsWith(&quot;sses&quot;)) return w.substring(0, n - 2);</span>
+<span class="fc bfc" id="L39" title="All 4 branches covered.">        if (w.endsWith(&quot;ies&quot;) &amp;&amp; n &gt; 4) return w.substring(0, n - 3) + &quot;y&quot;;</span>
+<span class="fc bfc" id="L40" title="All 4 branches covered.">        if (w.endsWith(&quot;ing&quot;) &amp;&amp; n &gt; 5) return undouble(w.substring(0, n - 3));</span>
+<span class="fc bfc" id="L41" title="All 4 branches covered.">        if (w.endsWith(&quot;ed&quot;) &amp;&amp; n &gt; 4) return undouble(w.substring(0, n - 2));</span>
+<span class="fc bfc" id="L42" title="All 6 branches covered.">        if (w.endsWith(&quot;s&quot;) &amp;&amp; !w.endsWith(&quot;ss&quot;) &amp;&amp; !w.endsWith(&quot;us&quot;)) return w.substring(0, n - 1);</span>
+<span class="fc" id="L43">        return w;</span>
+    }
+
+    public static List&lt;String&gt; analyze(String text) {
+<span class="fc" id="L47">        List&lt;String&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L48">        Matcher m = TOKEN.matcher(text.toLowerCase(Locale.ROOT));</span>
+<span class="fc bfc" id="L49" title="All 2 branches covered.">        while (m.find()) {</span>
+<span class="fc" id="L50">            String t = m.group();</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">            if (!STOP_WORDS.contains(t)) out.add(stem(t));</span>
+<span class="fc" id="L52">        }</span>
+<span class="fc" id="L53">        return out;</span>
+    }
+
+    public static final class Hit {
+        public final String docId;
+        public final double score;
+<span class="fc" id="L59">        Hit(String docId, double score) { this.docId = docId; this.score = score; }</span>
+    }
+
+    public static class InvertedIndex {
+        private final double k1;
+        private final double b;
+<span class="fc" id="L65">        private final Map&lt;String, Map&lt;String, Integer&gt;&gt; postings = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L66">        private final Map&lt;String, Integer&gt; lengths = new TreeMap&lt;&gt;();</span>
+
+<span class="fc" id="L68">        public InvertedIndex() { this(1.5, 0.75); }</span>
+<span class="fc" id="L69">        public InvertedIndex(double k1, double b) { this.k1 = k1; this.b = b; }</span>
+
+        public void add(String docId, String text) {
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            if (lengths.containsKey(docId)) throw new IllegalArgumentException(&quot;duplicate doc id: &quot; + docId);</span>
+<span class="fc" id="L73">            List&lt;String&gt; terms = analyze(text);</span>
+<span class="fc" id="L74">            lengths.put(docId, terms.size());</span>
+<span class="fc" id="L75">            Map&lt;String, Integer&gt; tf = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">            for (String t : terms) tf.merge(t, 1, Integer::sum);</span>
+<span class="fc bfc" id="L77" title="All 2 branches covered.">            for (Map.Entry&lt;String, Integer&gt; e : tf.entrySet()) {</span>
+<span class="fc" id="L78">                postings.computeIfAbsent(e.getKey(), k -&gt; new HashMap&lt;&gt;()).put(docId, e.getValue());</span>
+<span class="fc" id="L79">            }</span>
+<span class="fc" id="L80">        }</span>
+
+        private double idf(String term) {
+<span class="fc" id="L83">            int n = postings.get(term).size();</span>
+<span class="fc" id="L84">            int total = lengths.size();</span>
+<span class="fc" id="L85">            return Math.log(1 + (total - n + 0.5) / (n + 0.5));</span>
+        }
+
+        public List&lt;Hit&gt; search(String query, int topK) {
+<span class="fc" id="L89">            List&lt;Hit&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            if (lengths.isEmpty()) return result;</span>
+<span class="fc" id="L91">            double sum = 0;</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">            for (int len : lengths.values()) sum += len;</span>
+<span class="fc" id="L93">            double avgLen = sum / lengths.size();</span>
+<span class="fc" id="L94">            Map&lt;String, Double&gt; scores = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">            for (String term : new HashSet&lt;&gt;(analyze(query))) {</span>
+<span class="fc" id="L96">                Map&lt;String, Integer&gt; docs = postings.get(term);</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">                if (docs == null) continue;</span>
+<span class="fc" id="L98">                double idf = idf(term);</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">                for (Map.Entry&lt;String, Integer&gt; e : docs.entrySet()) {</span>
+<span class="fc" id="L100">                    double tf = e.getValue();</span>
+<span class="fc" id="L101">                    double norm = 1 - b + b * lengths.get(e.getKey()) / avgLen;</span>
+<span class="fc" id="L102">                    scores.merge(e.getKey(), idf * tf * (k1 + 1) / (tf + k1 * norm), Double::sum);</span>
+<span class="fc" id="L103">                }</span>
+<span class="fc" id="L104">            }</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">            for (Map.Entry&lt;String, Double&gt; e : scores.entrySet()) result.add(new Hit(e.getKey(), e.getValue()));</span>
+<span class="fc" id="L106">            result.sort((x, y) -&gt; {</span>
+<span class="fc" id="L107">                int c = Double.compare(y.score, x.score);</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">                return c != 0 ? c : x.docId.compareTo(y.docId);</span>
+            });
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            return result.size() &gt; topK ? new ArrayList&lt;&gt;(result.subList(0, topK)) : result;</span>
+        }
+
+<span class="fc" id="L113">        public List&lt;Hit&gt; search(String query) { return search(query, 10); }</span>
+    }
+
+    static void expectEquals(Object expected, Object actual) {
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        if (!expected.equals(actual)) throw new AssertionError(&quot;expected &quot; + expected + &quot; but was &quot; + actual);</span>
+<span class="fc" id="L118">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L121">        InvertedIndex idx = new InvertedIndex();</span>
+<span class="fc" id="L122">        idx.add(&quot;d1&quot;, &quot;Searching the logs for errors&quot;);</span>
+<span class="fc" id="L123">        idx.add(&quot;d2&quot;, &quot;Cooking pasta at home&quot;);</span>
+<span class="fc" id="L124">        List&lt;Hit&gt; hits = idx.search(&quot;search error&quot;);</span>
+<span class="fc" id="L125">        expectEquals(1, hits.size());</span>
+<span class="fc" id="L126">        expectEquals(&quot;d1&quot;, hits.get(0).docId);</span>
+<span class="fc" id="L127">        System.out.println(&quot;SearchInvertedIndex ok&quot;);</span>
+<span class="fc" id="L128">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

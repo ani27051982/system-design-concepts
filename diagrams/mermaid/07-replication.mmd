@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant C as Client
+    participant L as Leader
+    participant F as Follower
+    C->>L: write k=v
+    L->>L: append to log (seq 1)
+    L-->>C: ack (async mode)
+    L->>F: ship entry seq 1
+    C->>F: read k (before delivery)
+    F-->>C: stale: k missing
+    C->>L: read k (read-your-writes)
+    L-->>C: v

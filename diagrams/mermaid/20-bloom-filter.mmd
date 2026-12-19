@@ -1,0 +1,5 @@
+flowchart LR
+    Q["lookup(key)"] --> H["k hashes of key"]
+    H --> B{"all k bits set?"}
+    B -->|"no"| N["Definitely absent: skip the disk or DB read"]
+    B -->|"yes"| M["Probably present: do the real lookup"]

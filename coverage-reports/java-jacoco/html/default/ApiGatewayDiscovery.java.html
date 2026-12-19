@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ApiGatewayDiscovery.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">ApiGatewayDiscovery.java</span></div><h1>ApiGatewayDiscovery.java</h1><pre class="source lang-java linenums">import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.LongSupplier;
+
+/**
+ * API gateway with auth, routing, and a service registry with heartbeats.
+ * 401 for bad token, 404 for no route, 503 when no live instance, otherwise
+ * round-robin over live instances. Instances expire without heartbeats.
+ *
+ * Production note: use a real registry (Consul, etcd, Eureka, Kubernetes),
+ * validate signed tokens (JWT), add timeouts, retries, circuit breakers, TLS.
+ */
+<span class="fc" id="L18">public class ApiGatewayDiscovery {</span>
+    public static final class Response {
+        public final int status;
+        public final String body;
+
+<span class="fc" id="L23">        Response(int status, String body) {</span>
+<span class="fc" id="L24">            this.status = status;</span>
+<span class="fc" id="L25">            this.body = body;</span>
+<span class="fc" id="L26">        }</span>
+    }
+
+    public static final class ServiceRegistry {
+        private final long ttl;
+        private final LongSupplier clock;
+<span class="fc" id="L32">        private final Map&lt;String, Map&lt;String, Long&gt;&gt; lastSeen = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L33">        private final Map&lt;String, Integer&gt; cursor = new HashMap&lt;&gt;();</span>
+
+<span class="fc" id="L35">        public ServiceRegistry(long ttl, LongSupplier clock) {</span>
+<span class="fc" id="L36">            this.ttl = ttl;</span>
+<span class="fc" id="L37">            this.clock = clock;</span>
+<span class="fc" id="L38">        }</span>
+
+        public void register(String service, String instance) {
+<span class="fc" id="L41">            lastSeen.computeIfAbsent(service, k -&gt; new TreeMap&lt;&gt;()).put(instance, clock.getAsLong());</span>
+<span class="fc" id="L42">        }</span>
+
+<span class="fc" id="L44">        public void heartbeat(String service, String instance) { register(service, instance); }</span>
+
+        public void deregister(String service, String instance) {
+<span class="fc" id="L47">            Map&lt;String, Long&gt; m = lastSeen.get(service);</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">            if (m != null) m.remove(instance);</span>
+<span class="fc" id="L49">        }</span>
+
+        public List&lt;String&gt; liveInstances(String service) {
+<span class="fc" id="L52">            Map&lt;String, Long&gt; seen = lastSeen.getOrDefault(service, new TreeMap&lt;&gt;());</span>
+<span class="fc" id="L53">            long now = clock.getAsLong();</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">            seen.values().removeIf(t -&gt; now - t &gt;= ttl);</span>
+<span class="fc" id="L55">            return List.copyOf(seen.keySet());</span>
+        }
+
+        public String pick(String service) {
+<span class="fc" id="L59">            List&lt;String&gt; live = liveInstances(service);</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">            if (live.isEmpty()) return null;</span>
+<span class="fc" id="L61">            int i = cursor.getOrDefault(service, 0);</span>
+<span class="fc" id="L62">            cursor.put(service, i + 1);</span>
+<span class="fc" id="L63">            return live.get(i % live.size());</span>
+        }
+    }
+
+    public interface Upstream {
+        String call(String instance, String path, String body);
+    }
+
+    public static final class Gateway {
+        private final ServiceRegistry registry;
+        private final Set&lt;String&gt; validTokens;
+        private final Map&lt;String, String&gt; routes;
+        private final Upstream upstream;
+
+        public Gateway(ServiceRegistry registry, Set&lt;String&gt; validTokens, Map&lt;String, String&gt; routes) {
+<span class="fc" id="L78">            this(registry, validTokens, routes, (inst, path, body) -&gt; inst + &quot; handled &quot; + path);</span>
+<span class="fc" id="L79">        }</span>
+
+<span class="fc" id="L81">        public Gateway(ServiceRegistry registry, Set&lt;String&gt; validTokens, Map&lt;String, String&gt; routes, Upstream upstream) {</span>
+<span class="fc" id="L82">            this.registry = registry;</span>
+<span class="fc" id="L83">            this.validTokens = new HashSet&lt;&gt;(validTokens);</span>
+<span class="fc" id="L84">            this.routes = new LinkedHashMap&lt;&gt;(routes);</span>
+<span class="fc" id="L85">            this.upstream = upstream;</span>
+<span class="fc" id="L86">        }</span>
+
+        private String match(String path) {
+<span class="fc" id="L89">            String bestPrefix = null;</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            for (String prefix : routes.keySet()) {</span>
+<span class="fc bfc" id="L91" title="All 6 branches covered.">                if (path.startsWith(prefix) &amp;&amp; (bestPrefix == null || prefix.length() &gt; bestPrefix.length())) {</span>
+<span class="fc" id="L92">                    bestPrefix = prefix;</span>
+                }
+<span class="fc" id="L94">            }</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">            return bestPrefix == null ? null : routes.get(bestPrefix);</span>
+        }
+
+        public Response handle(String token, String path, String body) {
+<span class="fc bfc" id="L99" title="All 4 branches covered.">            if (token == null || !validTokens.contains(token)) return new Response(401, &quot;unauthorized&quot;);</span>
+<span class="fc" id="L100">            String service = match(path);</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">            if (service == null) return new Response(404, &quot;no route&quot;);</span>
+<span class="fc" id="L102">            String instance = registry.pick(service);</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            if (instance == null) return new Response(503, &quot;no healthy instance of &quot; + service);</span>
+<span class="fc" id="L104">            return new Response(200, upstream.call(instance, path, body));</span>
+        }
+    }
+
+    static void check(boolean ok) {
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L110">            throw new IllegalStateException(&quot;self-check failed&quot;);</span>
+        }
+<span class="fc" id="L112">    }</span>
+
+    static void checkAll(Object... pairs) {
+<span class="fc" id="L115">        boolean ok = true;</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        for (int i = 0; i &lt; pairs.length; i += 2) {</span>
+<span class="fc" id="L117">            ok &amp;= java.util.Objects.equals(pairs[i], pairs[i + 1]);</span>
+        }
+<span class="fc" id="L119">        check(ok);</span>
+<span class="fc" id="L120">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L123">        long[] t = {0};</span>
+<span class="fc" id="L124">        ServiceRegistry reg = new ServiceRegistry(10, () -&gt; t[0]);</span>
+<span class="fc" id="L125">        reg.register(&quot;users&quot;, &quot;u1&quot;);</span>
+<span class="fc" id="L126">        Gateway gw = new Gateway(reg, Set.of(&quot;tok&quot;), Map.of(&quot;/users&quot;, &quot;users&quot;));</span>
+<span class="fc" id="L127">        checkAll(200, gw.handle(&quot;tok&quot;, &quot;/users/1&quot;, &quot;&quot;).status, 401, gw.handle(&quot;bad&quot;, &quot;/users/1&quot;, &quot;&quot;).status);</span>
+<span class="fc" id="L128">        System.out.println(&quot;ApiGatewayDiscovery ok&quot;);</span>
+<span class="fc" id="L129">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

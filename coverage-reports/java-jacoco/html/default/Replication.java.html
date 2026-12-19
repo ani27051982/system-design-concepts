@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Replication.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Replication.java</span></div><h1>Replication.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Replication: leader-follower with synchronous and asynchronous modes.
+ *
+ * The leader appends each write to a log and queues it for every follower. In sync mode the
+ * queue is drained before write() returns, so followers never lag and failover loses nothing.
+ * In async mode entries wait until deliver() runs: followers lag, follower reads can be stale
+ * and failover loses the unreplicated tail. A Session gives read-your-writes by falling back to
+ * the leader when a follower has not reached the session's last write.
+ *
+ * Production note: ship a durable log over the network with acks, retries and heartbeats,
+ * elect the new leader by consensus, fence the old leader, consider semi-sync replication.
+ */
+<span class="fc" id="L19">public class Replication {</span>
+
+    public static class Entry {
+        public final int seq;
+        public final String key;
+        public final String value;
+
+<span class="fc" id="L26">        Entry(int seq, String key, String value) {</span>
+<span class="fc" id="L27">            this.seq = seq;</span>
+<span class="fc" id="L28">            this.key = key;</span>
+<span class="fc" id="L29">            this.value = value;</span>
+<span class="fc" id="L30">        }</span>
+    }
+
+    public static class Node {
+        public String name;
+<span class="fc" id="L35">        public final Map&lt;String, String&gt; data = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L36">        public int applied = 0;</span>
+
+<span class="fc" id="L38">        Node(String name) {</span>
+<span class="fc" id="L39">            this.name = name;</span>
+<span class="fc" id="L40">        }</span>
+
+        void apply(Entry e) {
+<span class="fc" id="L43">            data.put(e.key, e.value);</span>
+<span class="fc" id="L44">            applied = e.seq;</span>
+<span class="fc" id="L45">        }</span>
+    }
+
+    public static class Cluster {
+        private final boolean sync;
+<span class="fc" id="L50">        public Node leader = new Node(&quot;leader&quot;);</span>
+<span class="fc" id="L51">        public final Map&lt;String, Node&gt; followers = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L52">        private final Map&lt;String, List&lt;Entry&gt;&gt; pending = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L53">        private final List&lt;Entry&gt; log = new ArrayList&lt;&gt;();</span>
+
+<span class="fc" id="L55">        public Cluster(List&lt;String&gt; followerNames, String mode) {</span>
+<span class="fc bfc" id="L56" title="All 4 branches covered.">            if (!mode.equals(&quot;sync&quot;) &amp;&amp; !mode.equals(&quot;async&quot;)) {</span>
+<span class="fc" id="L57">                throw new IllegalArgumentException(&quot;mode must be 'sync' or 'async'&quot;);</span>
+            }
+<span class="fc" id="L59">            this.sync = mode.equals(&quot;sync&quot;);</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">            for (String n : followerNames) {</span>
+<span class="fc" id="L61">                followers.put(n, new Node(n));</span>
+<span class="fc" id="L62">                pending.put(n, new ArrayList&lt;&gt;());</span>
+<span class="fc" id="L63">            }</span>
+<span class="fc" id="L64">        }</span>
+
+        public int write(String key, String value) {
+<span class="fc" id="L67">            Entry e = new Entry(log.size() + 1, key, value);</span>
+<span class="fc" id="L68">            log.add(e);</span>
+<span class="fc" id="L69">            leader.apply(e);</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">            for (String n : followers.keySet()) {</span>
+<span class="fc" id="L71">                pending.get(n).add(e);</span>
+<span class="fc" id="L72">            }</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">            if (sync) {</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">                for (String n : new ArrayList&lt;&gt;(followers.keySet())) {</span>
+<span class="fc" id="L75">                    deliver(n, -1);</span>
+<span class="fc" id="L76">                }</span>
+            }
+<span class="fc" id="L78">            return e.seq;</span>
+        }
+
+        /** Ships up to count queued entries (all if count &amp;lt; 0). Returns how many were shipped. */
+        public int deliver(String name, int count) {
+<span class="fc" id="L83">            List&lt;Entry&gt; queue = pending.get(name);</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            int n = count &lt; 0 ? queue.size() : Math.min(count, queue.size());</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L86">                followers.get(name).apply(queue.get(i));</span>
+            }
+<span class="fc" id="L88">            queue.subList(0, n).clear();</span>
+<span class="fc" id="L89">            return n;</span>
+        }
+
+        public void deliverAll() {
+<span class="fc bfc" id="L93" title="All 2 branches covered.">            for (String n : new ArrayList&lt;&gt;(followers.keySet())) {</span>
+<span class="fc" id="L94">                deliver(n, -1);</span>
+<span class="fc" id="L95">            }</span>
+<span class="fc" id="L96">        }</span>
+
+        public int lag(String name) {
+<span class="fc" id="L99">            return leader.applied - followers.get(name).applied;</span>
+        }
+
+        public String readFollower(String name, String key) {
+<span class="fc" id="L103">            return followers.get(name).data.get(key);</span>
+        }
+
+        public String readLeader(String key) {
+<span class="fc" id="L107">            return leader.data.get(key);</span>
+        }
+
+        /** Leader crashes; promotes the most caught-up follower. Returns exactly how many writes were lost. */
+        public int failover() {
+<span class="fc bfc" id="L112" title="All 2 branches covered.">            if (followers.isEmpty()) {</span>
+<span class="fc" id="L113">                throw new IllegalStateException(&quot;no follower to promote&quot;);</span>
+            }
+<span class="fc" id="L115">            Node best = null;</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">            for (Node f : followers.values()) {</span>
+<span class="fc bfc" id="L117" title="All 4 branches covered.">                if (best == null || f.applied &gt; best.applied) {</span>
+<span class="fc" id="L118">                    best = f;</span>
+                }
+<span class="fc" id="L120">            }</span>
+<span class="fc" id="L121">            int lost = leader.applied - best.applied;</span>
+<span class="fc" id="L122">            followers.remove(best.name);</span>
+<span class="fc" id="L123">            pending.remove(best.name);</span>
+<span class="fc" id="L124">            best.name = &quot;leader&quot;;</span>
+<span class="fc" id="L125">            leader = best;</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">            while (log.size() &gt; best.applied) {</span>
+<span class="fc" id="L127">                log.remove(log.size() - 1);</span>
+            }
+<span class="fc bfc" id="L129" title="All 2 branches covered.">            for (List&lt;Entry&gt; q : pending.values()) {</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">                q.removeIf(e -&gt; e.seq &gt; leader.applied);</span>
+<span class="fc" id="L131">            }</span>
+<span class="fc" id="L132">            return lost;</span>
+        }
+    }
+
+    public static class Session {
+        private final Cluster cluster;
+<span class="fc" id="L138">        private int lastWrite = 0;</span>
+
+<span class="fc" id="L140">        public Session(Cluster cluster) {</span>
+<span class="fc" id="L141">            this.cluster = cluster;</span>
+<span class="fc" id="L142">        }</span>
+
+        public void write(String key, String value) {
+<span class="fc" id="L145">            lastWrite = cluster.write(key, value);</span>
+<span class="fc" id="L146">        }</span>
+
+        public String read(String key, String follower) {
+<span class="fc" id="L149">            Node node = cluster.followers.get(follower);</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">            if (node.applied &gt;= lastWrite) {</span>
+<span class="fc" id="L151">                return node.data.get(key);</span>
+            }
+<span class="fc" id="L153">            return cluster.readLeader(key);</span>
+        }
+    }
+
+    static void check(Object expected, Object actual, String message) {
+<span class="fc bfc" id="L158" title="All 2 branches covered.">        if (!java.util.Objects.equals(expected, actual)) {</span>
+<span class="fc" id="L159">            throw new AssertionError(message);</span>
+        }
+<span class="fc" id="L161">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L164">        Cluster c = new Cluster(List.of(&quot;f1&quot;, &quot;f2&quot;), &quot;async&quot;);</span>
+<span class="fc" id="L165">        c.write(&quot;x&quot;, &quot;1&quot;);</span>
+<span class="fc" id="L166">        check(null, c.readFollower(&quot;f1&quot;, &quot;x&quot;), &quot;expected stale follower&quot;);</span>
+<span class="fc" id="L167">        check(1, c.lag(&quot;f1&quot;), &quot;expected stale follower&quot;);</span>
+<span class="fc" id="L168">        c.deliverAll();</span>
+<span class="fc" id="L169">        check(&quot;1&quot;, c.readFollower(&quot;f1&quot;, &quot;x&quot;), &quot;expected caught-up follower&quot;);</span>
+<span class="fc" id="L170">        System.out.println(&quot;Replication ok&quot;);</span>
+<span class="fc" id="L171">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant C as Client
+    participant A as App server
+    participant S as Object store
+    C->>A: request upload
+    A-->>C: signed URL with expiry
+    C->>S: initiate multipart
+    C->>S: part 1 with checksum
+    C->>S: part 2 with checksum
+    Note over C,S: connection drops
+    C->>S: which parts are missing?
+    S-->>C: parts 3, 4
+    C->>S: parts 3, 4 with checksums
+    C->>S: complete
+    S-->>C: object checksum

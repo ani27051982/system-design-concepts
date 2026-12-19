@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RealtimeWebsockets.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">RealtimeWebsockets.java</span></div><h1>RealtimeWebsockets.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Real-time delivery: gateway nodes with rooms, a pub/sub backplane that delivers to connections
+ * on other nodes, and a polling vs SSE vs WebSocket comparison by request counting.
+ *
+ * Production note: add heartbeats, resume-from-sequence on reconnect (not done here), auth,
+ * backpressure for slow consumers, and a backplane with delivery guarantees.
+ */
+<span class="fc" id="L16">public class RealtimeWebsockets {</span>
+
+    public static final class Message {
+        public final String room;
+        public final long seq;
+        public final String sender;
+        public final String text;
+<span class="fc" id="L23">        Message(String room, long seq, String sender, String text) {</span>
+<span class="fc" id="L24">            this.room = room; this.seq = seq; this.sender = sender; this.text = text;</span>
+<span class="fc" id="L25">        }</span>
+    }
+
+<span class="fc" id="L28">    public static class Backplane {</span>
+<span class="fc" id="L29">        private final Map&lt;String, Map&lt;String, GatewayNode&gt;&gt; subs = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L30">        private final Map&lt;String, Long&gt; seq = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L31">        public int deliveries = 0;</span>
+
+        void subscribe(String room, GatewayNode node) {
+<span class="fc" id="L34">            subs.computeIfAbsent(room, k -&gt; new LinkedHashMap&lt;&gt;()).put(node.name, node);</span>
+<span class="fc" id="L35">        }</span>
+
+        void unsubscribe(String room, GatewayNode node) {
+<span class="fc" id="L38">            Map&lt;String, GatewayNode&gt; m = subs.get(room);</span>
+<span class="fc bfc" id="L39" title="All 2 branches covered.">            if (m != null) m.remove(node.name);</span>
+<span class="fc" id="L40">        }</span>
+
+        public long publish(String room, String sender, String text) {
+<span class="fc" id="L43">            long s = seq.getOrDefault(room, 0L) + 1;</span>
+<span class="fc" id="L44">            seq.put(room, s);</span>
+<span class="fc" id="L45">            Message msg = new Message(room, s, sender, text);</span>
+<span class="fc" id="L46">            Map&lt;String, GatewayNode&gt; m = subs.get(room);</span>
+<span class="fc bfc" id="L47" title="All 2 branches covered.">            if (m != null) {</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">                for (GatewayNode n : new ArrayList&lt;&gt;(m.values())) {</span>
+<span class="fc" id="L49">                    deliveries++;</span>
+<span class="fc" id="L50">                    n.onBackplaneMessage(msg);</span>
+<span class="fc" id="L51">                }</span>
+            }
+<span class="fc" id="L53">            return s;</span>
+        }
+    }
+
+    public static class GatewayNode {
+        public final String name;
+        private final Backplane backplane;
+<span class="fc" id="L60">        private final Map&lt;String, List&lt;Message&gt;&gt; inboxes = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L61">        private final Map&lt;String, Set&lt;String&gt;&gt; rooms = new HashMap&lt;&gt;();</span>
+
+<span class="fc" id="L63">        public GatewayNode(String name, Backplane backplane) {</span>
+<span class="fc" id="L64">            this.name = name;</span>
+<span class="fc" id="L65">            this.backplane = backplane;</span>
+<span class="fc" id="L66">        }</span>
+
+        public void connect(String user) {
+<span class="fc bfc" id="L69" title="All 2 branches covered.">            if (inboxes.containsKey(user)) {</span>
+<span class="fc" id="L70">                throw new IllegalArgumentException(user + &quot; already connected to &quot; + name);</span>
+            }
+<span class="fc" id="L72">            inboxes.put(user, new ArrayList&lt;&gt;());</span>
+<span class="fc" id="L73">        }</span>
+
+        public void join(String user, String room) {
+<span class="fc" id="L76">            require(user);</span>
+<span class="fc" id="L77">            Set&lt;String&gt; members = rooms.computeIfAbsent(room, k -&gt; new HashSet&lt;&gt;());</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            if (members.isEmpty()) backplane.subscribe(room, this);</span>
+<span class="fc" id="L79">            members.add(user);</span>
+<span class="fc" id="L80">        }</span>
+
+        public void leave(String user, String room) {
+<span class="fc" id="L83">            Set&lt;String&gt; members = rooms.get(room);</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            if (members == null) return;</span>
+<span class="fc" id="L85">            members.remove(user);</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">            if (members.isEmpty()) {</span>
+<span class="fc" id="L87">                rooms.remove(room);</span>
+<span class="fc" id="L88">                backplane.unsubscribe(room, this);</span>
+            }
+<span class="fc" id="L90">        }</span>
+
+        public void disconnect(String user) {
+<span class="fc" id="L93">            require(user);</span>
+<span class="fc bfc" id="L94" title="All 2 branches covered.">            for (String room : new ArrayList&lt;&gt;(rooms.keySet())) {</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">                if (rooms.get(room).contains(user)) leave(user, room);</span>
+<span class="fc" id="L96">            }</span>
+<span class="fc" id="L97">            inboxes.remove(user);</span>
+<span class="fc" id="L98">        }</span>
+
+        public long send(String user, String room, String text) {
+<span class="fc" id="L101">            require(user);</span>
+<span class="fc" id="L102">            Set&lt;String&gt; members = rooms.get(room);</span>
+<span class="fc bfc" id="L103" title="All 4 branches covered.">            if (members == null || !members.contains(user)) {</span>
+<span class="fc" id="L104">                throw new IllegalStateException(user + &quot; has not joined &quot; + room);</span>
+            }
+<span class="fc" id="L106">            return backplane.publish(room, user, text);</span>
+        }
+
+        void onBackplaneMessage(Message msg) {
+<span class="fc" id="L110">            Set&lt;String&gt; members = rooms.get(msg.room);</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">            if (members == null) return;</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">            for (String u : members) inboxes.get(u).add(msg);</span>
+<span class="fc" id="L113">        }</span>
+
+        public List&lt;Message&gt; inbox(String user) {
+<span class="fc" id="L116">            require(user);</span>
+<span class="fc" id="L117">            return new ArrayList&lt;&gt;(inboxes.get(user));</span>
+        }
+
+        private void require(String user) {
+<span class="fc bfc" id="L121" title="All 2 branches covered.">            if (!inboxes.containsKey(user)) {</span>
+<span class="fc" id="L122">                throw new IllegalArgumentException(user + &quot; is not connected to &quot; + name);</span>
+            }
+<span class="fc" id="L124">        }</span>
+    }
+
+    public static final class TransportStats {
+        public final long requests;
+        public final double avgLatencyMs;
+        public final boolean bidirectional;
+<span class="fc" id="L131">        TransportStats(long requests, double avgLatencyMs, boolean bidirectional) {</span>
+<span class="fc" id="L132">            this.requests = requests; this.avgLatencyMs = avgLatencyMs; this.bidirectional = bidirectional;</span>
+<span class="fc" id="L133">        }</span>
+    }
+
+    /** Request counts and latency for one client under each delivery strategy. */
+    public static Map&lt;String, TransportStats&gt; compareTransports(long[] eventTimesMs, long durationMs, long pollIntervalMs) {
+<span class="fc bfc" id="L138" title="All 4 branches covered.">        if (pollIntervalMs &lt;= 0 || durationMs &lt;= 0) {</span>
+<span class="fc" id="L139">            throw new IllegalArgumentException(&quot;duration and interval must be positive&quot;);</span>
+        }
+<span class="fc" id="L141">        double total = 0;</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        for (long t : eventTimesMs) total += ((t + pollIntervalMs - 1) / pollIntervalMs) * pollIntervalMs - t;</span>
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        double avg = eventTimesMs.length == 0 ? 0.0 : total / eventTimesMs.length;</span>
+<span class="fc" id="L144">        Map&lt;String, TransportStats&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L145">        out.put(&quot;polling&quot;, new TransportStats((durationMs + pollIntervalMs - 1) / pollIntervalMs, avg, false));</span>
+<span class="fc" id="L146">        out.put(&quot;sse&quot;, new TransportStats(1, 0.0, false));</span>
+<span class="fc" id="L147">        out.put(&quot;websocket&quot;, new TransportStats(1, 0.0, true));</span>
+<span class="fc" id="L148">        return out;</span>
+    }
+
+    static void expectEquals(Object expected, Object actual) {
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (!expected.equals(actual)) throw new AssertionError(&quot;expected &quot; + expected + &quot; but was &quot; + actual);</span>
+<span class="fc" id="L153">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L156">        Backplane bp = new Backplane();</span>
+<span class="fc" id="L157">        GatewayNode n1 = new GatewayNode(&quot;n1&quot;, bp);</span>
+<span class="fc" id="L158">        GatewayNode n2 = new GatewayNode(&quot;n2&quot;, bp);</span>
+<span class="fc" id="L159">        n1.connect(&quot;alice&quot;);</span>
+<span class="fc" id="L160">        n2.connect(&quot;bob&quot;);</span>
+<span class="fc" id="L161">        n1.join(&quot;alice&quot;, &quot;r&quot;);</span>
+<span class="fc" id="L162">        n2.join(&quot;bob&quot;, &quot;r&quot;);</span>
+<span class="fc" id="L163">        n1.send(&quot;alice&quot;, &quot;r&quot;, &quot;hi&quot;);</span>
+<span class="fc" id="L164">        expectEquals(&quot;hi&quot;, n2.inbox(&quot;bob&quot;).get(0).text);</span>
+<span class="fc" id="L165">        System.out.println(&quot;RealtimeWebsockets ok&quot;);</span>
+<span class="fc" id="L166">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,12 @@
+flowchart LR
+    U["Client"] -->|"POST /shorten"| RL{"Rate limit"}
+    RL -->|"429"| REJ["Rejected"]
+    RL --> ID["Id generator + base62"]
+    ID --> SR["Shard router"]
+    SR --> DB[("Shards")]
+    U2["Client"] -->|"GET /code"| C{"LRU cache"}
+    C -->|hit| RD["301 or 302"]
+    C -->|miss| SR
+    SR -->|"not found"| NF["404"]
+    RD --> Q[("Click queue")]
+    Q --> AN["Async analytics"]

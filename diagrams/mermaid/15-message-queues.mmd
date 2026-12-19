@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant P as Producer
+    participant Q as Queue
+    participant C as Consumer
+    participant D as Dead-letter queue
+    P->>Q: send(message)
+    C->>Q: receive()
+    Q-->>C: message + receipt (hidden for visibility timeout)
+    alt consumer succeeds
+        C->>Q: ack(receipt)
+        Q-->>Q: delete message
+    else consumer crashes or is slow
+        Note over Q: timeout expires, message visible again
+        Q-->>C: redelivery (new receipt)
+    end
+    Note over Q,D: receive count reaches max
+    Q->>D: move poison message

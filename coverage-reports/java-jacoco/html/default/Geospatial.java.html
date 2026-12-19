@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Geospatial.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Geospatial.java</span></div><h1>Geospatial.java</h1><pre class="source lang-java linenums">import java.util.*;
+
+/**
+ * Geohash, quadtree and radius search with haversine distance.
+ * Production note: use S2/H3/PostGIS or a real R-tree, handle poles and the
+ * antimeridian, pick precision from the query radius, balance clustered data.
+ */
+public class Geospatial {
+    private Geospatial() {}
+
+    static final String BASE32 = &quot;0123456789bcdefghjkmnpqrstuvwxyz&quot;;
+    static final double EARTH_RADIUS_KM = 6371.0088;
+
+    public static class Point {
+        public final String id; public final double lat, lon;
+<span class="fc" id="L16">        public Point(String id, double lat, double lon) { this.id = id; this.lat = lat; this.lon = lon; }</span>
+    }
+
+    public static class Hit {
+        public final String id; public final double km;
+<span class="fc" id="L21">        Hit(String id, double km) { this.id = id; this.km = km; }</span>
+    }
+
+    public static double haversineKm(double lat1, double lon1, double lat2, double lon2) {
+<span class="fc" id="L25">        double p1 = Math.toRadians(lat1), p2 = Math.toRadians(lat2);</span>
+<span class="fc" id="L26">        double dphi = p2 - p1, dl = Math.toRadians(lon2 - lon1);</span>
+<span class="fc" id="L27">        double h = Math.pow(Math.sin(dphi / 2), 2) + Math.cos(p1) * Math.cos(p2) * Math.pow(Math.sin(dl / 2), 2);</span>
+<span class="fc" id="L28">        return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));</span>
+    }
+
+    public static String encode(double lat, double lon, int precision) {
+<span class="fc" id="L32">        double latLo = -90, latHi = 90, lonLo = -180, lonHi = 180;</span>
+<span class="fc" id="L33">        StringBuilder out = new StringBuilder();</span>
+<span class="fc" id="L34">        int bits = 0, ch = 0; boolean even = true;</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        while (out.length() &lt; precision) {</span>
+<span class="fc bfc" id="L36" title="All 2 branches covered.">            if (even) {</span>
+<span class="fc" id="L37">                double mid = (lonLo + lonHi) / 2;</span>
+<span class="fc bfc" id="L38" title="All 2 branches covered.">                if (lon &gt;= mid) { ch = (ch &lt;&lt; 1) | 1; lonLo = mid; } else { ch &lt;&lt;= 1; lonHi = mid; }</span>
+<span class="fc" id="L39">            } else {</span>
+<span class="fc" id="L40">                double mid = (latLo + latHi) / 2;</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">                if (lat &gt;= mid) { ch = (ch &lt;&lt; 1) | 1; latLo = mid; } else { ch &lt;&lt;= 1; latHi = mid; }</span>
+            }
+<span class="fc bfc" id="L43" title="All 2 branches covered.">            even = !even;</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">            if (++bits == 5) { out.append(BASE32.charAt(ch)); bits = 0; ch = 0; }</span>
+        }
+<span class="fc" id="L46">        return out.toString();</span>
+    }
+
+    /** Returns {latLo, latHi, lonLo, lonHi}. */
+    public static double[] bounds(String gh) {
+<span class="fc" id="L51">        double latLo = -90, latHi = 90, lonLo = -180, lonHi = 180;</span>
+<span class="fc" id="L52">        boolean even = true;</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">        for (char c : gh.toCharArray()) {</span>
+<span class="fc" id="L54">            int v = BASE32.indexOf(c);</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">            for (int shift = 4; shift &gt;= 0; shift--) {</span>
+<span class="fc" id="L56">                int bit = (v &gt;&gt; shift) &amp; 1;</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">                if (even) {</span>
+<span class="fc" id="L58">                    double mid = (lonLo + lonHi) / 2;</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">                    if (bit == 1) lonLo = mid; else lonHi = mid;</span>
+<span class="fc" id="L60">                } else {</span>
+<span class="fc" id="L61">                    double mid = (latLo + latHi) / 2;</span>
+<span class="fc bfc" id="L62" title="All 2 branches covered.">                    if (bit == 1) latLo = mid; else latHi = mid;</span>
+                }
+<span class="fc bfc" id="L64" title="All 2 branches covered.">                even = !even;</span>
+            }
+        }
+<span class="fc" id="L67">        return new double[] {latLo, latHi, lonLo, lonHi};</span>
+    }
+
+    public static double[] decode(String gh) {
+<span class="fc" id="L71">        double[] b = bounds(gh);</span>
+<span class="fc" id="L72">        return new double[] {(b[0] + b[1]) / 2, (b[2] + b[3]) / 2};</span>
+    }
+
+    public static List&lt;String&gt; neighbors(String gh) {
+<span class="fc" id="L76">        double[] b = bounds(gh);</span>
+<span class="fc" id="L77">        double dlat = b[1] - b[0], dlon = b[3] - b[2];</span>
+<span class="fc" id="L78">        double clat = (b[0] + b[1]) / 2, clon = (b[2] + b[3]) / 2;</span>
+<span class="fc" id="L79">        List&lt;String&gt; res = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        for (int di = -1; di &lt;= 1; di++) {</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">            for (int dj = -1; dj &lt;= 1; dj++) {</span>
+<span class="fc bfc" id="L82" title="All 4 branches covered.">                if (di == 0 &amp;&amp; dj == 0) continue;</span>
+<span class="fc" id="L83">                double lat = clat + di * dlat;</span>
+<span class="fc bfc" id="L84" title="All 4 branches covered.">                if (lat &lt; -90 || lat &gt; 90) continue;</span>
+<span class="fc" id="L85">                double lon = ((clon + dj * dlon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;</span>
+<span class="fc" id="L86">                String n = encode(lat, lon, gh.length());</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">                if (!n.equals(gh)) res.add(n);</span>
+            }
+        }
+<span class="fc" id="L90">        return res;</span>
+    }
+
+    public static class GeohashIndex {
+        private final int precision;
+<span class="fc" id="L95">        private final Map&lt;String, List&lt;Point&gt;&gt; cells = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L96">        public GeohashIndex(int precision) { this.precision = precision; }</span>
+
+        public void add(String id, double lat, double lon) {
+<span class="fc" id="L99">            cells.computeIfAbsent(encode(lat, lon, precision), k -&gt; new ArrayList&lt;&gt;()).add(new Point(id, lat, lon));</span>
+<span class="fc" id="L100">        }</span>
+
+        public List&lt;Hit&gt; radiusSearch(double lat, double lon, double radiusKm) {
+<span class="fc" id="L103">            String center = encode(lat, lon, precision);</span>
+<span class="fc" id="L104">            double[] b = bounds(center);</span>
+<span class="fc" id="L105">            double minCellKm = Math.min((b[1] - b[0]) * 111.0,</span>
+<span class="fc" id="L106">                    (b[3] - b[2]) * 111.0 * Math.cos(Math.toRadians(Math.max(Math.abs(b[0]), Math.abs(b[1])))));</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">            if (radiusKm &gt; minCellKm) throw new IllegalArgumentException(&quot;radius larger than a cell&quot;);</span>
+<span class="fc" id="L108">            List&lt;String&gt; cellsToScan = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L109">            cellsToScan.add(center);</span>
+<span class="fc" id="L110">            cellsToScan.addAll(neighbors(center));</span>
+<span class="fc" id="L111">            List&lt;Hit&gt; found = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">            for (String c : cellsToScan) {</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">                for (Point p : cells.getOrDefault(c, new ArrayList&lt;&gt;())) {</span>
+<span class="fc" id="L114">                    double d = haversineKm(lat, lon, p.lat, p.lon);</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">                    if (d &lt;= radiusKm) found.add(new Hit(p.id, d));</span>
+<span class="fc" id="L116">                }</span>
+<span class="fc" id="L117">            }</span>
+<span class="fc" id="L118">            found.sort(Comparator.comparingDouble(h -&gt; h.km));</span>
+<span class="fc" id="L119">            return found;</span>
+        }
+    }
+
+    public static class QuadTree {
+        final double latLo, lonLo, latHi, lonHi;
+        final int capacity, depth, maxDepth;
+<span class="fc" id="L126">        final List&lt;Point&gt; points = new ArrayList&lt;&gt;();</span>
+        List&lt;QuadTree&gt; children;
+
+        public QuadTree(double latLo, double lonLo, double latHi, double lonHi, int capacity, int maxDepth) {
+<span class="fc" id="L130">            this(latLo, lonLo, latHi, lonHi, capacity, 0, maxDepth);</span>
+<span class="fc" id="L131">        }</span>
+
+<span class="fc" id="L133">        private QuadTree(double latLo, double lonLo, double latHi, double lonHi, int capacity, int depth, int maxDepth) {</span>
+<span class="fc" id="L134">            this.latLo = latLo; this.lonLo = lonLo; this.latHi = latHi; this.lonHi = lonHi;</span>
+<span class="fc" id="L135">            this.capacity = capacity; this.depth = depth; this.maxDepth = maxDepth;</span>
+<span class="fc" id="L136">        }</span>
+
+        public boolean insert(String id, double lat, double lon) {
+<span class="fc bfc" id="L139" title="All 8 branches covered.">            if (!(lat &gt;= latLo &amp;&amp; lat &lt;= latHi &amp;&amp; lon &gt;= lonLo &amp;&amp; lon &lt;= lonHi)) return false;</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">            if (children == null) {</span>
+<span class="fc bfc" id="L141" title="All 4 branches covered.">                if (points.size() &lt; capacity || depth &gt;= maxDepth) { points.add(new Point(id, lat, lon)); return true; }</span>
+<span class="fc" id="L142">                split();</span>
+            }
+            // the four children tile this node, so an in-bounds point always lands in one of them
+<span class="fc bfc" id="L145" title="All 4 branches covered.">            for (int i = 0; i &lt; 3; i++) if (children.get(i).insert(id, lat, lon)) return true;</span>
+<span class="fc" id="L146">            return children.get(3).insert(id, lat, lon);</span>
+        }
+
+        private void split() {
+<span class="fc" id="L150">            double ma = (latLo + latHi) / 2, mb = (lonLo + lonHi) / 2;</span>
+<span class="fc" id="L151">            children = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L152">            children.add(new QuadTree(latLo, lonLo, ma, mb, capacity, depth + 1, maxDepth));</span>
+<span class="fc" id="L153">            children.add(new QuadTree(latLo, mb, ma, lonHi, capacity, depth + 1, maxDepth));</span>
+<span class="fc" id="L154">            children.add(new QuadTree(ma, lonLo, latHi, mb, capacity, depth + 1, maxDepth));</span>
+<span class="fc" id="L155">            children.add(new QuadTree(ma, mb, latHi, lonHi, capacity, depth + 1, maxDepth));</span>
+<span class="fc" id="L156">            List&lt;Point&gt; old = new ArrayList&lt;&gt;(points);</span>
+<span class="fc" id="L157">            points.clear();</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">            for (Point p : old) insert(p.id, p.lat, p.lon);</span>
+<span class="fc" id="L159">        }</span>
+
+        public List&lt;Point&gt; queryBox(double qLatLo, double qLonLo, double qLatHi, double qLonHi) {
+<span class="fc" id="L162">            List&lt;Point&gt; found = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L163" title="All 8 branches covered.">            if (qLatHi &lt; latLo || qLatLo &gt; latHi || qLonHi &lt; lonLo || qLonLo &gt; lonHi) return found;</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">            for (Point p : points)</span>
+<span class="fc bfc" id="L165" title="All 8 branches covered.">                if (p.lat &gt;= qLatLo &amp;&amp; p.lat &lt;= qLatHi &amp;&amp; p.lon &gt;= qLonLo &amp;&amp; p.lon &lt;= qLonHi) found.add(p);</span>
+<span class="fc bfc" id="L166" title="All 4 branches covered.">            if (children != null) for (QuadTree c : children) found.addAll(c.queryBox(qLatLo, qLonLo, qLatHi, qLonHi));</span>
+<span class="fc" id="L167">            return found;</span>
+        }
+
+        public int nodeCount() {
+<span class="fc" id="L171">            int n = 1;</span>
+<span class="fc bfc" id="L172" title="All 4 branches covered.">            if (children != null) for (QuadTree c : children) n += c.nodeCount();</span>
+<span class="fc" id="L173">            return n;</span>
+        }
+    }
+
+    static void check(boolean ok) {
+<span class="fc bfc" id="L178" title="All 2 branches covered.">        if (!ok) throw new AssertionError(&quot;self-check failed&quot;);</span>
+<span class="fc" id="L179">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L182">        check(encode(57.64911, 10.40744, 11).equals(&quot;u4pruydqqvj&quot;));</span>
+<span class="fc" id="L183">        check(encode(42.6, -5.6, 5).equals(&quot;ezs42&quot;));</span>
+<span class="fc" id="L184">        System.out.println(&quot;Geospatial ok&quot;);</span>
+<span class="fc" id="L185">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

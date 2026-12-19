@@ -1,0 +1,14 @@
+[run]
+source = .
+omit =
+    tests/*
+    conftest.py
+branch = True
+
+[report]
+fail_under = 100
+show_missing = True
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    raise NotImplementedError

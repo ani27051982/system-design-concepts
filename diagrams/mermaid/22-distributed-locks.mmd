@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant A as Client A
+    participant L as Lock service
+    participant B as Client B
+    participant R as Resource
+    A->>L: acquire
+    L-->>A: lease, token 1
+    A->>R: write (token 1) accepted
+    Note over A: A pauses, lease expires
+    B->>L: acquire
+    L-->>B: lease, token 2
+    B->>R: write (token 2) accepted
+    A->>R: write (token 1)
+    R-->>A: rejected, stale token

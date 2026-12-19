@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Observability.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Observability.java</span></div><h1>Observability.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.DoubleSupplier;
+
+/**
+ * Mini observability toolkit: tracer (trace/span ids, parent links), structured logger with
+ * a correlation id, counters, and a histogram with exact nearest-rank percentiles.
+ *
+ * Production note: use OpenTelemetry with cross-process context propagation, sampling and
+ * streaming histograms (HDR, t-digest). The span stack here is per tracer, not per thread.
+ */
+<span class="fc" id="L16">public class Observability {</span>
+
+    public static class Span {
+        public final String name;
+        public final String traceId;
+        public final String spanId;
+        public final String parentId;
+        public final double start;
+        private Double end;
+
+<span class="fc" id="L26">        Span(String name, String traceId, String spanId, String parentId, double start) {</span>
+<span class="fc" id="L27">            this.name = name; this.traceId = traceId; this.spanId = spanId;</span>
+<span class="fc" id="L28">            this.parentId = parentId; this.start = start;</span>
+<span class="fc" id="L29">        }</span>
+
+        public double duration() {
+<span class="fc bfc" id="L32" title="All 2 branches covered.">            if (end == null) throw new IllegalStateException(&quot;span &quot; + name + &quot; is still open&quot;);</span>
+<span class="fc" id="L33">            return end - start;</span>
+        }
+    }
+
+    public static class Tracer {
+        private final DoubleSupplier clock;
+<span class="fc" id="L39">        private final List&lt;Span&gt; stack = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L40">        public final List&lt;Span&gt; finished = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L41">        private int traceSeq = 0;</span>
+<span class="fc" id="L42">        private int spanSeq = 0;</span>
+
+<span class="fc" id="L44">        public Tracer(DoubleSupplier clock) { this.clock = clock; }</span>
+
+<span class="fc bfc" id="L46" title="All 2 branches covered.">        public Span current() { return stack.isEmpty() ? null : stack.get(stack.size() - 1); }</span>
+
+        public Span start(String name) {
+<span class="fc" id="L49">            Span parent = current();</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">            String trace = parent != null ? parent.traceId : &quot;trace-&quot; + (++traceSeq);</span>
+<span class="fc" id="L51">            Span s = new Span(name, trace, &quot;span-&quot; + (++spanSeq),</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">                    parent != null ? parent.spanId : null, clock.getAsDouble());</span>
+<span class="fc" id="L53">            stack.add(s);</span>
+<span class="fc" id="L54">            return s;</span>
+        }
+
+        public void end(Span s) {
+<span class="fc bfc" id="L58" title="All 2 branches covered.">            if (current() != s) throw new IllegalStateException(&quot;spans must end in LIFO order&quot;);</span>
+<span class="fc" id="L59">            s.end = clock.getAsDouble();</span>
+<span class="fc" id="L60">            stack.remove(stack.size() - 1);</span>
+<span class="fc" id="L61">            finished.add(s);</span>
+<span class="fc" id="L62">        }</span>
+    }
+
+    public static class StructuredLogger {
+        private final Tracer tracer;
+        private final DoubleSupplier clock;
+<span class="fc" id="L68">        public final List&lt;Map&lt;String, Object&gt;&gt; records = new ArrayList&lt;&gt;();</span>
+
+<span class="fc" id="L70">        public StructuredLogger(Tracer tracer, DoubleSupplier clock) {</span>
+<span class="fc" id="L71">            this.tracer = tracer; this.clock = clock;</span>
+<span class="fc" id="L72">        }</span>
+
+        public Map&lt;String, Object&gt; log(String level, String message, Map&lt;String, Object&gt; fields) {
+<span class="fc" id="L75">            Span cur = tracer.current();</span>
+<span class="fc" id="L76">            Map&lt;String, Object&gt; r = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L77">            r.put(&quot;ts&quot;, clock.getAsDouble());</span>
+<span class="fc" id="L78">            r.put(&quot;level&quot;, level);</span>
+<span class="fc" id="L79">            r.put(&quot;message&quot;, message);</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">            r.put(&quot;correlation_id&quot;, cur == null ? null : cur.traceId);</span>
+<span class="fc" id="L81">            r.putAll(fields);</span>
+<span class="fc" id="L82">            records.add(r);</span>
+<span class="fc" id="L83">            return r;</span>
+        }
+
+        public Map&lt;String, Object&gt; log(String level, String message) {
+<span class="fc" id="L87">            return log(level, message, new HashMap&lt;&gt;());</span>
+        }
+    }
+
+<span class="fc" id="L91">    public static class Counter {</span>
+        private long value;
+        public void inc(long n) {
+<span class="fc bfc" id="L94" title="All 2 branches covered.">            if (n &lt; 0) throw new IllegalArgumentException(&quot;counters only go up&quot;);</span>
+<span class="fc" id="L95">            value += n;</span>
+<span class="fc" id="L96">        }</span>
+<span class="fc" id="L97">        public void inc() { inc(1); }</span>
+<span class="fc" id="L98">        public long value() { return value; }</span>
+    }
+
+<span class="fc" id="L101">    public static class Histogram {</span>
+<span class="fc" id="L102">        private final List&lt;Double&gt; samples = new ArrayList&lt;&gt;();</span>
+
+<span class="fc" id="L104">        public void observe(double v) { samples.add(v); }</span>
+<span class="fc" id="L105">        public int count() { return samples.size(); }</span>
+
+        /** Exact nearest-rank percentile. */
+        public double percentile(double p) {
+<span class="fc bfc" id="L109" title="All 2 branches covered.">            if (samples.isEmpty()) throw new IllegalStateException(&quot;no samples&quot;);</span>
+<span class="fc bfc" id="L110" title="All 4 branches covered.">            if (p &lt;= 0 || p &gt; 100) throw new IllegalArgumentException(&quot;p must be in (0, 100]&quot;);</span>
+<span class="fc" id="L111">            List&lt;Double&gt; sorted = new ArrayList&lt;&gt;(samples);</span>
+<span class="fc" id="L112">            Collections.sort(sorted);</span>
+<span class="fc" id="L113">            int rank = (int) Math.ceil(p * sorted.size() / 100.0);</span>
+<span class="fc" id="L114">            return sorted.get(Math.max(rank, 1) - 1);</span>
+        }
+    }
+
+<span class="fc" id="L118">    public static class Metrics {</span>
+<span class="fc" id="L119">        private final Map&lt;String, Counter&gt; counters = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L120">        private final Map&lt;String, Histogram&gt; histograms = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L121">        public Counter counter(String name) { return counters.computeIfAbsent(name, k -&gt; new Counter()); }</span>
+<span class="fc" id="L122">        public Histogram histogram(String name) { return histograms.computeIfAbsent(name, k -&gt; new Histogram()); }</span>
+    }
+
+    static void expectEquals(Object expected, Object actual) {
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        if (!expected.equals(actual)) throw new AssertionError(&quot;expected &quot; + expected + &quot; but was &quot; + actual);</span>
+<span class="fc" id="L127">    }</span>
+
+    public static void main(String[] a) {
+<span class="fc" id="L130">        double[] t = {0};</span>
+<span class="fc" id="L131">        Tracer tr = new Tracer(() -&gt; t[0]);</span>
+<span class="fc" id="L132">        StructuredLogger lg = new StructuredLogger(tr, () -&gt; t[0]);</span>
+<span class="fc" id="L133">        Span root = tr.start(&quot;request&quot;);</span>
+<span class="fc" id="L134">        Span db = tr.start(&quot;db&quot;);</span>
+<span class="fc" id="L135">        t[0] += 0.25;</span>
+<span class="fc" id="L136">        lg.log(&quot;INFO&quot;, &quot;query done&quot;);</span>
+<span class="fc" id="L137">        tr.end(db);</span>
+<span class="fc" id="L138">        tr.end(root);</span>
+<span class="fc" id="L139">        expectEquals(root.spanId, db.parentId);</span>
+<span class="fc" id="L140">        expectEquals(&quot;trace-1&quot;, lg.records.get(0).get(&quot;correlation_id&quot;));</span>
+<span class="fc" id="L141">        System.out.println(&quot;Observability ok&quot;);</span>
+<span class="fc" id="L142">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,11 @@
+flowchart LR
+    subgraph Normalized
+        O["orders row"] -->|"join on user_id"| U["users row"]
+    end
+    subgraph Embedded
+        D["order document with embedded user"]
+    end
+    R1["read order + user"] -->|"2 ops"| O
+    R2["read order + user"] -->|"1 op"| D
+    N["rename user"] -->|"1 row"| U
+    N2["rename user"] -->|"every copy"| D
