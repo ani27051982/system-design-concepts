@@ -10,7 +10,7 @@ flowchart TD
     RD["read (R=2)"] --> R1
     RD --> R2
     RD --> M["return highest version: v1"]
-    P["partition: fewer than R reachable"] --> E["QuorumError (choose C over A)"]
+    RD -.-> P["partition: fewer than R reachable"] --> E["QuorumError (choose C over A)"]
 ```
 
 ## Tradeoffs
