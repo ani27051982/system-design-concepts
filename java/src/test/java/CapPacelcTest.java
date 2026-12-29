@@ -206,4 +206,11 @@ class CapPacelcTest {
         assertEquals("v", s.replicas.get(1).get("k").value);
         assertNull(s.replicas.get(2).get("k"));
     }
+
+    @Test
+    void oneReplicaNamedTwiceIsNotAQuorum() {
+        CapPacelc.QuorumStore s = new CapPacelc.QuorumStore(3, 2, 2);
+        assertThrows(CapPacelc.QuorumException.class, () -> s.write("k", "v", java.util.List.of(0, 0)));
+        assertThrows(CapPacelc.QuorumException.class, () -> s.read("k", java.util.List.of(1, 1), false));
+    }
 }

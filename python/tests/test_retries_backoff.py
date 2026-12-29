@@ -119,3 +119,13 @@ def test_budget_credited_on_successful_run():
     r = rb.Retrier(3, 1, 10, lambda: 1.0, lambda d: None, budget=budget)
     assert r.run(flaky(0)) == "ok"
     assert budget.tokens == 0.25
+
+
+def test_ten_successes_at_ten_percent_pay_for_exactly_one_retry():
+    budget = rb.RetryBudget(ratio=0.1, initial=0.0)
+    for _ in range(9):
+        budget.record_success()
+    assert not budget.try_spend()
+    budget.record_success()
+    assert budget.try_spend()
+    assert not budget.try_spend()

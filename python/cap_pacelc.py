@@ -49,7 +49,7 @@ class QuorumStore:
         """Write to W replicas (the first W reachable, or `targets`). Returns the version."""
         chosen = list(targets) if targets is not None else self._reachable()[: self.w]
         reachable = set(self._reachable())
-        if len(chosen) < self.w or any(t not in reachable for t in chosen):
+        if len(set(chosen)) < self.w or any(t not in reachable for t in chosen):
             raise QuorumError("cannot reach %d replicas for write" % self.w)
         self._version += 1
         for i in chosen:
@@ -60,7 +60,7 @@ class QuorumStore:
         """Read from R replicas (the first R reachable, or `targets`); highest version wins."""
         chosen = list(targets) if targets is not None else self._reachable()[: self.r]
         reachable = set(self._reachable())
-        if len(chosen) < self.r or any(t not in reachable for t in chosen):
+        if len(set(chosen)) < self.r or any(t not in reachable for t in chosen):
             raise QuorumError("cannot reach %d replicas for read" % self.r)
         best: Versioned = (0, None)
         for i in chosen:

@@ -1,8 +1,8 @@
 """Full-text search in miniature: analyzer, inverted index and BM25 ranking.
 
 What it is: the analyzer lowercases text, splits it into word tokens, drops stop
-words and applies a tiny suffix-stripping stemmer so "searching" and "searches"
-meet at the same term. The inverted index maps term -> {doc id: term frequency}.
+words and applies a tiny suffix-stripping stemmer so "searching" and "searched"
+meet at the same term. (It is crude: "searches" becomes "searche", "string" "str".) The inverted index maps term -> {doc id: term frequency}.
 Queries are analyzed the same way and documents are ranked with BM25, which
 rewards frequent terms (with diminishing returns), rare terms (idf) and shorter
 documents (length normalization).

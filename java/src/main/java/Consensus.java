@@ -111,13 +111,22 @@ public class Consensus {
             return false;
         }
 
+        /**
+         * The leader contacts reachable peers; returns how many accepted. It stops as soon as a
+         * reply carries a higher term: from then on it is a follower, and a heartbeat in the new
+         * term could depose the real leader.
+         */
         public int heartbeat(String leaderId) {
             Node leader = nodes.get(leaderId);
+            if (leader.state != State.LEADER) throw new IllegalStateException(leaderId + " is not a leader");
             int accepted = 0;
             for (Node peer : nodes.values()) {
                 if (peer == leader || !reachable(leaderId, peer.id)) continue;
-                if (peer.onHeartbeat(leader.currentTerm, leaderId)) accepted++;
-                else leader.observeTerm(peer.currentTerm);
+                if (!peer.onHeartbeat(leader.currentTerm, leaderId)) {
+                    leader.observeTerm(peer.currentTerm);
+                    break;
+                }
+                accepted++;
             }
             return accepted;
         }

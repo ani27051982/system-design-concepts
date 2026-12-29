@@ -89,9 +89,10 @@ class _Flight:
 
 
 class Edge:
-    def __init__(self, origin: Origin, clock: Callable[[], float]) -> None:
+    def __init__(self, origin: Origin, clock: Callable[[], float], wait_seconds: float = 30) -> None:
         self.origin = origin
         self._clock = clock
+        self.wait_seconds = wait_seconds  # how long a collapsed request waits for the leader
         self._cache: Dict[str, _Entry] = {}
         self._inflight: Dict[str, _Flight] = {}
         self._lock = threading.Lock()
@@ -110,7 +111,8 @@ class Edge:
                 leader = False
                 self.collapsed += 1
         if not leader:
-            flight.done.wait(timeout=30)
+            if not flight.done.wait(timeout=self.wait_seconds):
+                raise TimeoutError("origin fetch of %s takes too long" % path)
             if flight.error is not None:
                 raise flight.error
             assert flight.result is not None

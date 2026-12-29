@@ -37,9 +37,9 @@ public class RateLimiting {
         }
 
         private void refill() {
-            long now = clock.getAsLong();
-            long elapsed = Math.max(0, now - last);
-            tokens = Math.min(capacity, tokens + elapsed / 1000.0 * refillPerSecond);
+            // A clock that steps back must not refill the same second twice, so last never goes back.
+            long now = Math.max(clock.getAsLong(), last);
+            tokens = Math.min(capacity, tokens + (now - last) / 1000.0 * refillPerSecond);
             last = now;
         }
 
@@ -82,7 +82,7 @@ public class RateLimiting {
         }
 
         private void expire(long now) {
-            // An entry at t is live in (t, t + window]; at exactly t + window it has expired.
+            // An entry at t is live in [t, t + window); at exactly t + window it has expired.
             while (!log.isEmpty() && log.peekFirst() <= now - windowMs) {
                 log.pollFirst();
             }

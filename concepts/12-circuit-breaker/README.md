@@ -15,6 +15,7 @@ flowchart LR
 - Failing fast protects resources but turns a partial outage into visible errors unless a good fallback exists.
 - A low threshold reacts quickly but can trip on noise; a high one lets more damage through before opening.
 - Short cool-downs recover faster but risk hammering a still-sick dependency; long ones prolong the outage.
+- A probe that is cancelled gives no verdict, but it must give its slot back: with one probe slot, a lost one would keep the breaker half-open and rejecting for ever.
 - Consecutive-failure counting is simple; error-rate over a rolling window is more robust under mixed traffic.
 
 ## Interview angle

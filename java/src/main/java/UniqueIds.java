@@ -55,17 +55,18 @@ public class UniqueIds {
             if (now < lastMs) {
                 throw new ClockMovedBackwardsException("clock moved back by " + (lastMs - now) + " ms");
             }
+            long next = 0;
             if (now == lastMs) {
-                sequence = (sequence + 1) & MAX_SEQUENCE;
-                if (sequence == 0) {
+                next = (sequence + 1) & MAX_SEQUENCE;
+                if (next == 0) {
                     while (now <= lastMs) {
                         sleeper.run();
                         now = clockMs.getAsLong();
                     }
                 }
-            } else {
-                sequence = 0;
             }
+            // only now: if the wait is interrupted, the old state still blocks reused ids
+            sequence = next;
             lastMs = now;
             long offset = now - epochMs;
             if (offset < 0 || offset > MAX_TIMESTAMP) {

@@ -236,4 +236,11 @@ class CapstoneUrlShortenerTest {
         assertThrows(AssertionError.class, () -> CapstoneUrlShortener.checkEq("a", "b"));
         assertThrows(AssertionError.class, () -> CapstoneUrlShortener.checkEq(null, "b"));
     }
+
+    @Test
+    void exhaustedSequenceNeverHandsOutAnIdTwice() {
+        CapstoneUrlShortener.IdGenerator g = new CapstoneUrlShortener.IdGenerator(1, () -> now);
+        for (int i = 0; i < 4096; i++) g.nextId();
+        for (int i = 0; i < 3; i++) assertThrows(IllegalStateException.class, g::nextId); // same millisecond
+    }
 }

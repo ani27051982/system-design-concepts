@@ -52,6 +52,11 @@ class LRUCache:
         while len(self._data) > self.capacity:
             self._drop(next(iter(self._data)))  # least recently used
 
+    def peek(self, key: Any) -> Any:
+        """The stored value, even if expired, without touching its recency."""
+        item = self._data.get(key)
+        return MISS if item is None else item[0]
+
     def delete(self, key: Any) -> None:
         self._data.pop(key, None)
 
@@ -130,9 +135,12 @@ class WriteBack:
         return value
 
     def flush(self) -> int:
+        """Write every dirty entry to the store. Returns how many were written."""
         n = 0
         for key in list(self.dirty):
-            value = self.cache.get(key)
+            # peek, not get: a flush is not a use, so it must not change what is
+            # evicted next, and an expired entry still holds the newest write
+            value = self.cache.peek(key)
             if value is not MISS:
                 self.store[key] = value
                 self.store_writes += 1

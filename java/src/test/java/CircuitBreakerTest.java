@@ -210,4 +210,17 @@ class CircuitBreakerTest {
         CircuitBreaker.check(true);
         assertThrows(AssertionError.class, () -> CircuitBreaker.check(false));
     }
+
+    @Test
+    void errorGivesTheProbeSlotBack() {
+        long[] now = {0};
+        CircuitBreaker cb = new CircuitBreaker(1, 10, () -> now[0]);
+        java.util.function.Supplier<String> error = () -> { throw new StackOverflowError(); };
+        assertThrows(StackOverflowError.class, () -> cb.call(error)); // closed: nothing to give back
+        assertThrows(IllegalStateException.class, () -> cb.call(() -> { throw new IllegalStateException("down"); }));
+        now[0] = 10;
+        assertThrows(StackOverflowError.class, () -> cb.call(error)); // this was the only probe
+        assertEquals("up", cb.call(() -> "up"));
+        assertEquals(CircuitBreaker.State.CLOSED, cb.state());
+    }
 }

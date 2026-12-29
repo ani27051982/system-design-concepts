@@ -109,7 +109,7 @@ jobs:
           POSTGRES_DSN: postgresql://app:app@localhost:5432/app
           KAFKA_BOOTSTRAP: localhost:9092
         run: pytest -q -rs --cov=ratelimiter --cov=lock --cov=outbox --cov-branch --cov-report=term-missing --cov-report=xml --junitxml=results.xml
-      - name: Fail if any test was skipped (all 41, integration included, must run)
+      - name: Fail if any test was skipped (all 43, integration included, must run)
         run: |
           python3 - <<'PY'
           import sys, xml.etree.ElementTree as ET
@@ -117,7 +117,7 @@ jobs:
           s = r if r.tag == "testsuite" else r.find("testsuite")
           tests, skipped = int(s.get("tests")), int(s.get("skipped"))
           print(f"{tests} tests, {skipped} skipped")
-          sys.exit(1 if skipped or tests < 41 else 0)
+          sys.exit(1 if skipped or tests < 43 else 0)
           PY
       - name: Coverage gate (90%) and badge
         run: python3 .github/scripts/coverage_badge.py --report distributed/coverage.xml --name distributed --label "distributed coverage" --fail-under 90

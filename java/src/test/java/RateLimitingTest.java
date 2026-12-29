@@ -185,4 +185,16 @@ class RateLimitingTest {
         RateLimiting.check(true);
         assertThrows(AssertionError.class, () -> RateLimiting.check(false));
     }
+
+    @Test
+    void tokenBucketDoesNotRefillTheSameSecondTwice() {
+        long[] t = {100_000};
+        RateLimiting.TokenBucket b = new RateLimiting.TokenBucket(1, 1, () -> t[0]);
+        int allowed = 0;
+        for (int i = 0; i < 20; i++) { // two servers whose clocks differ by one second take turns
+            t[0] = 100_000 + 1000L * (i % 2);
+            if (b.allow()) allowed++;
+        }
+        assertEquals(2, allowed);
+    }
 }

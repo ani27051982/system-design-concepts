@@ -1,6 +1,6 @@
 # 17. Saga: Distributed Transactions with Compensations
 
-A saga replaces one distributed ACID transaction with a sequence of local steps, each paired with a compensating action. If a step fails, the orchestrator runs the compensations of the steps that already completed, in reverse order. The failed step itself is never compensated because it did not complete. Steps are idempotent so retries are safe, and compensation failures are reported rather than hidden.
+A saga replaces one distributed ACID transaction with a sequence of local steps, each paired with a compensating action. If a step fails, the orchestrator runs the compensations of the steps that already completed, in reverse order. The failed step itself is never compensated because it did not complete. Steps are idempotent so retries are safe, and compensation failures are reported rather than hidden. A saga that failed stays failed: running it again only retries the compensations that got stuck, because going forward would build on steps that have been undone.
 
 ```mermaid
 sequenceDiagram
@@ -21,6 +21,7 @@ sequenceDiagram
 ## Tradeoffs
 - No isolation: other transactions can see intermediate state, so design for it (semantic locks, pending states).
 - Orchestration is easy to follow but centralizes logic; choreography is decoupled but harder to trace.
+- "Failed" must mean that nothing happened. A call that timed out may have worked, so look up its outcome or compensate that step too.
 - Compensations are business actions (refund), not true rollbacks, and may themselves fail.
 - Every step and compensation must be idempotent because retries are inevitable.
 

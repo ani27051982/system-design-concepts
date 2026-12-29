@@ -19,6 +19,7 @@ flowchart TD
 - Fixed windows are simplest but allow up to 2x the limit around a boundary; the log avoids that at the cost of memory.
 - Limiting per client protects fairness, but keys that are too fine-grained (per IP) can be evaded and too coarse (per tenant) lets one user hurt peers.
 - A distributed limiter needs shared atomic state; local limiters are fast but only approximate the global rate.
+- Clocks differ between servers. If the bucket's time may go back, two servers one second apart refill the same second again and again, so the refill time here only moves forward.
 
 ## Interview angle
 
@@ -29,7 +30,7 @@ flowchart TD
 
 ## In the wild
 
-Token-bucket style limits are used by many public APIs, and Nginx's `limit_req` and AWS API Gateway throttling are well-known implementations of the same idea.
+Token-bucket limits are used by many public APIs; AWS API Gateway throttling is a well-known one. Nginx's `limit_req` uses the closely related leaky bucket: requests above the rate wait in a queue of limited length instead of passing at once.
 
 ## Code
 

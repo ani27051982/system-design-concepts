@@ -91,8 +91,14 @@ class Cluster:
         return False
 
     def heartbeat(self, leader_id: str) -> int:
-        """Leader contacts reachable peers; returns number that accepted."""
+        """Leader contacts reachable peers; returns number that accepted.
+
+        It stops as soon as a reply carries a higher term: from then on it is a
+        follower, and a heartbeat in the new term could depose the real leader.
+        """
         leader = self.nodes[leader_id]
+        if leader.state != LEADER:
+            raise ValueError("%s is not a leader" % leader_id)
         accepted = 0
         for pid, peer in self.nodes.items():
             if pid == leader_id or not self._reachable(leader_id, pid):
@@ -101,6 +107,7 @@ class Cluster:
                 accepted += 1
             else:
                 leader.observe_term(peer.current_term)
+                break
         return accepted
 
     def leaders(self) -> List[str]:

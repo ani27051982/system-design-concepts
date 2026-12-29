@@ -9,6 +9,10 @@ script), so tests are deterministic. Each key gets a TTL of the time needed to
 refill a full bucket: after that the state is indistinguishable from a fresh
 bucket, so idle clients are evicted for free.
 
+App servers' clocks differ a little. The script therefore keeps the latest time it
+has seen: a server whose clock is behind gets no refill, and the next one that is
+ahead cannot be paid for the same second again.
+
 Note: the TTL is real Redis time, while ``now`` comes from the injected clock.
 With a production clock (time.time) the two agree; with a fake clock in tests
 keep test durations short relative to the TTL.
@@ -31,8 +35,8 @@ if tokens == nil then
   tokens = capacity
   ts = now
 end
-local elapsed = math.max(0, now - ts)
-tokens = math.min(capacity, tokens + elapsed * rate)
+now = math.max(now, ts)  -- never go back, or servers with different clocks refill the same second twice
+tokens = math.min(capacity, tokens + (now - ts) * rate)
 local allowed = 0
 if tokens >= cost then
   tokens = tokens - cost

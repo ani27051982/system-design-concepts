@@ -104,7 +104,8 @@ class Histogram:
         if not 0 < p <= 100:
             raise ValueError("p must be in (0, 100]")
         ordered = sorted(self._samples)
-        rank = math.ceil(p * len(ordered) / 100.0)
+        # 16.1% of 1000 samples is computed as 161.00000000000003: do not round that up to 162
+        rank = max(1, math.ceil(p * len(ordered) / 100.0 - 1e-9))
         return ordered[rank - 1]
 
 

@@ -1,3 +1,5 @@
+import pytest
+
 from consensus import CANDIDATE, FOLLOWER, LEADER, Cluster, Node
 
 
@@ -111,3 +113,19 @@ def test_heartbeat_counts_accepted_and_skips_isolated():
     assert c.heartbeat("a") == 1
     c.isolated = {"a"}
     assert c.heartbeat("a") == 0
+
+
+def test_old_leader_does_not_depose_the_new_one():
+    c = cluster(5)
+    assert c.elect("a")
+    c.isolated = {"a"}
+    assert c.elect("e")
+    c.isolated = set()
+    assert c.heartbeat("a") == 0  # b answers with term 2, and a stops there
+    assert c.nodes["a"].state == FOLLOWER
+    assert c.leaders() == ["e"]
+
+
+def test_only_a_leader_sends_heartbeats():
+    with pytest.raises(ValueError):
+        cluster(3).heartbeat("a")

@@ -58,9 +58,9 @@ class IdGenerator:
         if now < self.last_ms:
             raise RuntimeError("clock moved backwards")
         if now == self.last_ms:
-            self.seq = (self.seq + 1) & 0xFFF
-            if self.seq == 0:
+            if self.seq == 0xFFF:  # keep the state: wrapping to 0 would hand out old ids again
                 raise RuntimeError("sequence exhausted for this millisecond")
+            self.seq += 1
         else:
             self.seq = 0
         self.last_ms = now
@@ -118,7 +118,7 @@ class TokenBucket:
         self.tokens, self.last = float(capacity), clock()
 
     def allow(self) -> bool:
-        now = self.clock()
+        now = max(self.clock(), self.last)  # a clock step back neither takes nor adds tokens
         self.tokens = min(self.capacity, self.tokens + (now - self.last) * self.rate)
         self.last = now
         if self.tokens >= 1:

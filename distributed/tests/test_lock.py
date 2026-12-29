@@ -103,3 +103,10 @@ def test_fenced_resource_accepts_equal_and_higher():
     res.write(2, "y")
     res.write(3, "z")
     assert res.value == "z" and res.max_token == 3
+
+
+def test_renew_rejects_a_lease_time_that_is_not_positive(svc):
+    lease = svc.acquire("job", "A")
+    with pytest.raises(ValueError):
+        svc.renew(lease, ttl_ms=0)
+    assert svc.holder("job") == "A"

@@ -169,13 +169,30 @@ def test_write_back_evicting_clean_entry_does_not_write_store():
     assert wb.dirty == {"d"}
 
 
-def test_write_back_flush_skips_entries_that_expired_but_persists_them():
+def test_write_back_flush_writes_and_counts_an_expired_entry():
     clk = Clock()
     store = {}
     wb = ch.WriteBack(5, store, clock=clk, ttl=10)
     wb.put("a", 1)
     clk.t = 10.0
-    assert wb.flush() == 0  # expired: eviction hook already wrote it
+    assert wb.flush() == 1  # expired, but still the newest write
     assert store == {"a": 1}
     assert wb.store_writes == 1
     assert wb.dirty == set()
+
+
+def test_write_back_flush_does_not_change_what_is_evicted_next():
+    store = {}
+    wb = ch.WriteBack(2, store)
+    wb.put("old", 1)
+    wb.cache.put("new", 2)  # clean, and used later than "old"
+    wb.flush()
+    assert wb.cache.keys() == ["old", "new"]
+
+
+def test_write_back_flush_leaves_out_a_key_deleted_from_the_cache():
+    store = {}
+    wb = ch.WriteBack(2, store)
+    wb.put("a", 1)
+    wb.cache.delete("a")
+    assert wb.flush() == 0 and store == {} and wb.dirty == set()

@@ -81,7 +81,7 @@ public class CapPacelc {
         private List<Integer> choose(List<Integer> targets, int need, String what) {
             List<Integer> reach = reachable();
             List<Integer> chosen = targets != null ? targets : reach.subList(0, Math.min(need, reach.size()));
-            if (chosen.size() < need || !reach.containsAll(chosen)) {
+            if (new HashSet<>(chosen).size() < need || !reach.containsAll(chosen)) {
                 throw new QuorumException("cannot reach " + need + " replicas for " + what);
             }
             return chosen;

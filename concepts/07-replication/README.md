@@ -33,7 +33,7 @@ sequenceDiagram
 
 ## In the wild
 
-PostgreSQL and MySQL offer both asynchronous and synchronous streaming replication with read replicas, and Amazon Aurora and RDS read replicas are widely used for read scaling.
+PostgreSQL offers asynchronous and synchronous streaming replication, MySQL offers asynchronous and semi-synchronous replication, and Amazon Aurora and RDS read replicas are widely used for read scaling.
 
 ## Code
 

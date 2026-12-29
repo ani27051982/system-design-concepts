@@ -21,6 +21,7 @@ sequenceDiagram
 ```
 
 ## Tradeoffs
+- In this demo only `put` and `get` check the signature. In S3 the app server starts the multipart upload with its own credentials and signs one URL per part; unsigned, anyone who knows a key could overwrite the object.
 - Direct-to-storage uploads offload bandwidth from app servers but need careful URL scoping.
 - Short expiry limits leaks but breaks slow uploads unless URLs are re-issued.
 - Smaller parts resume cheaper but add request overhead.

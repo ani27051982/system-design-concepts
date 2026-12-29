@@ -157,4 +157,30 @@ class OutboxCdcTest {
         assertThrows(AssertionError.class, () -> OutboxCdc.checkEq("a", "b"));
         assertThrows(AssertionError.class, () -> OutboxCdc.checkEq(null, "b"));
     }
+
+    @Test
+    void overlappingTransactionsBothSurvive() {
+        db.placeOrder("o0", 0, false);
+        OutboxCdc.Transaction t1 = db.begin();
+        OutboxCdc.Transaction t2 = db.begin();
+        t1.insertOrder("o1", 1);
+        t1.addOutbox("OrderPlaced", "o1");
+        t2.insertOrder("o2", 2);
+        t2.addOutbox("OrderPlaced", "o2");
+        relay.runOnce(); // marks o0 sent while both are open
+        t2.commit();
+        t1.commit();
+        assertEquals(java.util.Set.of("o0", "o1", "o2"), db.orders.keySet());
+        assertEquals(java.util.List.of(2L, 3L), db.unsent());
+    }
+
+    @Test
+    void sameOrderInTwoOpenTransactionsCommitsOnce() {
+        OutboxCdc.Transaction t1 = db.begin();
+        t1.insertOrder("o1", 1);
+        assertThrows(IllegalArgumentException.class, () -> t1.insertOrder("o1", 1));
+        db.placeOrder("o1", 2, false);
+        assertThrows(IllegalArgumentException.class, t1::commit);
+        assertEquals(2, db.orders.get("o1").intValue());
+    }
 }

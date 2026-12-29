@@ -90,3 +90,14 @@ def test_deregister_removes_instance():
     reg.register("users", "u1")
     reg.deregister("users", "u1")
     assert gw.handle("good", "/users/1").status == 503
+
+
+def test_prefix_matches_whole_path_segments_only():
+    reg = ServiceRegistry(10.0, lambda: 0.0)
+    reg.register("users", "u1")
+    gw = Gateway(reg, {"tok"}, {"/users": "users"})
+    assert gw.handle("tok", "/users").status == 200
+    assert gw.handle("tok", "/users/1").status == 200
+    assert gw.handle("tok", "/users-admin/1").status == 404
+    everything = Gateway(reg, {"tok"}, {"/": "users"})
+    assert everything.handle("tok", "/anything").status == 200

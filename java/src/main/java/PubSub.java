@@ -80,7 +80,7 @@ public class PubSub {
             checkPartition(partition);
             List<Message> log = logs.get(partition);
             int start = group(group)[partition];
-            return new ArrayList<>(log.subList(start, Math.min(log.size(), start + max)));
+            return new ArrayList<>(log.subList(start, start + Math.min(log.size() - start, max)));
         }
 
         public void commit(String group, int partition, int nextOffset) {

@@ -19,6 +19,7 @@ sequenceDiagram
 
 ## Tradeoffs
 - Atomicity between state and event, at the cost of an extra table and a relay to operate.
+- Transactions overlap: each may add only its own rows. The demo database once swapped in whole copied tables at commit, and the last commit erased the other's order.
 - At-least-once delivery: a crash between publish and "mark sent" produces duplicates by design.
 - Polling is simple but adds latency and load; log-based CDC is lower latency but heavier to run.
 - Per-aggregate ordering is easy; global ordering across the table is not guaranteed.

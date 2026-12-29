@@ -16,7 +16,7 @@ flowchart LR
 ## Tradeoffs
 
 - Index time work (analysis, postings) makes queries fast but writes slower, and the index must be updated or rebuilt as documents change.
-- Aggressive stemming raises recall but hurts precision; stop-word removal saves space but breaks phrases like 'to be or not to be'.
+- Aggressive stemming raises recall but hurts precision, and the tiny stemmer here also misses pairs (`searches` becomes `searche`); stop-word removal saves space but breaks phrases like 'to be or not to be'.
 - BM25 or TF-IDF ranks by lexical match only; semantic matches need embeddings, often combined in a hybrid search.
 - Sharding spreads the index but scoring needs global statistics (document frequency), or scores differ per shard.
 

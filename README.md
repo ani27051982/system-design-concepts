@@ -9,7 +9,7 @@
 30 core system design concepts. Each has a diagram (Mermaid source and PNG), tradeoffs, an interview angle, and a working teaching implementation in **both Python and Java** with its own test suite (pytest and JUnit 5). CI runs everything on every push and publishes coverage reports.
 
 - 60 implementation files (30 Python, 30 Java), 60 test files
-- 348 pytest tests and 503 JUnit 5 tests
+- 371 pytest tests and 520 JUnit 5 tests
 - 100% line and branch coverage in both languages, enforced in the build (see [COVERAGE.md](COVERAGE.md))
 - `distributed/`: Redis rate limiter and lock, Postgres to Kafka outbox, with Docker Compose; CI starts the real services and runs the integration tests on every push
 
@@ -70,7 +70,7 @@ coverage-reports/              snapshots of the Java (JaCoCo) and Python coverag
 ```bash
 # Python 3.9+
 pip install -r python/requirements-dev.txt
-cd python && pytest                                   # all 348 tests, fails below 100% coverage
+cd python && pytest                                   # all 371 tests, fails below 100% coverage
 pytest --cov --cov-config=.coveragerc --cov-report=term-missing --cov-report=html   # coverage, report in python/htmlcov
 
 # Java 17+ and Maven

@@ -6,6 +6,10 @@ and expiry). Big uploads are split into chunks, each verified with a checksum;
 the server remembers which parts it has, so an interrupted upload resumes by
 sending only the missing parts, then completes.
 
+The multipart calls below are not signed, to keep the demo short. In S3 the app
+server starts the upload with its own credentials and hands out one signed URL
+per part; without that, anyone who knows a key could overwrite the object.
+
 Production note: keep the signing secret in a KMS and rotate it, sign more
 fields (content-type, size limit), store parts and metadata durably, expire
 abandoned uploads, and compare signatures with constant-time compare (done here).

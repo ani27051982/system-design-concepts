@@ -111,3 +111,18 @@ def test_ids_fit_in_63_bits_and_custom_epoch():
     i = g.next_id()
     assert 0 < i < (1 << 63)
     assert decode(i, epoch_ms=1000).timestamp_ms == 5000
+
+
+def test_interrupted_wait_does_not_lead_to_an_id_twice():
+    now = [DEFAULT_EPOCH_MS / 1000.0 + 1]
+
+    def interrupted():
+        raise KeyboardInterrupt
+
+    gen = SnowflakeGenerator(1, clock=lambda: now[0], sleeper=interrupted)
+    ids = {gen.next_id() for _ in range(4096)}
+    for _ in range(2):
+        with pytest.raises(KeyboardInterrupt):
+            gen.next_id()
+    now[0] += 0.001
+    assert gen.next_id() not in ids

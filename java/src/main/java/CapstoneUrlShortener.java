@@ -47,8 +47,9 @@ public class CapstoneUrlShortener {
             long now = clockMs.getAsLong();
             if (now < lastMs) throw new IllegalStateException("clock moved backwards");
             if (now == lastMs) {
-                seq = (seq + 1) & 0xFFF;
-                if (seq == 0) throw new IllegalStateException("sequence exhausted for this millisecond");
+                // keep the state: wrapping to 0 would hand out old ids again
+                if (seq == 0xFFF) throw new IllegalStateException("sequence exhausted for this millisecond");
+                seq++;
             } else {
                 seq = 0;
             }
@@ -112,7 +113,7 @@ public class CapstoneUrlShortener {
         }
 
         boolean allow() {
-            long now = clockMs.getAsLong();
+            long now = Math.max(clockMs.getAsLong(), last); // a clock step back neither takes nor adds tokens
             tokens = Math.min(capacity, tokens + (now - last) / 1000.0 * rate);
             last = now;
             if (tokens >= 1) { tokens -= 1; return true; }

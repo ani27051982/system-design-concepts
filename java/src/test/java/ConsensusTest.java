@@ -153,4 +153,21 @@ class ConsensusTest {
         Consensus.check(true);
         assertThrows(IllegalStateException.class, () -> Consensus.check(false));
     }
+
+    @Test
+    void oldLeaderDoesNotDeposeTheNewOne() {
+        Consensus.Cluster c = cluster(5);
+        assertTrue(c.elect("a"));
+        c.isolated.add("a");
+        assertTrue(c.elect("e"));
+        c.isolated.clear();
+        assertEquals(0, c.heartbeat("a")); // b answers with term 2, and a stops there
+        assertEquals(Consensus.State.FOLLOWER, c.nodes.get("a").state);
+        assertEquals(List.of("e"), c.leaders());
+    }
+
+    @Test
+    void onlyALeaderSendsHeartbeats() {
+        assertThrows(IllegalStateException.class, () -> cluster(3).heartbeat("a"));
+    }
 }

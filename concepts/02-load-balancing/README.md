@@ -15,7 +15,7 @@ flowchart LR
 
 ## Tradeoffs
 
-- Round robin is stateless and cheap but ignores how busy each backend actually is.
+- Round robin needs only one counter but ignores how busy each backend actually is.
 - Least connections balances uneven request durations but needs per-node connection tracking.
 - Aggressive health checks detect failures fast but can flap; thresholds trade detection speed for stability.
 - Layer 4 balancing is fast and protocol agnostic; layer 7 can route on paths and headers but costs more CPU.

@@ -61,15 +61,16 @@ class SnowflakeGenerator:
         if now < self._last_ms:
             raise ClockMovedBackwardsError(
                 "clock moved back by %d ms" % (self._last_ms - now))
+        sequence = 0
         if now == self._last_ms:
-            self._sequence = (self._sequence + 1) & MAX_SEQUENCE
-            if self._sequence == 0:
+            sequence = (self._sequence + 1) & MAX_SEQUENCE
+            if sequence == 0:
                 # 4096 ids already used this millisecond: wait for the next one
                 while now <= self._last_ms:
                     self._sleeper()
                     now = self._now_ms()
-        else:
-            self._sequence = 0
+        # only now: if the wait is interrupted, the old state still blocks reused ids
+        self._sequence = sequence
         self._last_ms = now
         offset = now - self._epoch_ms
         if offset < 0 or offset > MAX_TIMESTAMP:

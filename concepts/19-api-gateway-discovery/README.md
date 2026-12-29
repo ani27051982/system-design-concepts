@@ -1,6 +1,6 @@
 # 19. API Gateway and Service Discovery
 
-An API gateway is the single entry point for clients: it authenticates requests, matches them against a routing table, and forwards them to a healthy instance of the target service. Instances are not hard-coded; they register with a service registry and send heartbeats, and the registry drops any instance whose lease expires. Round robin spreads load across live instances.
+An API gateway is the single entry point for clients: it authenticates requests, matches them against a routing table (whole path segments, so `/users` does not catch `/users-admin`), and forwards them to a healthy instance of the target service. Instances are not hard-coded; they register with a service registry and send heartbeats, and the registry drops any instance whose lease expires. Round robin spreads load across live instances.
 
 ```mermaid
 flowchart TD

@@ -134,3 +134,25 @@ def test_invalid_config():
         cbm.CircuitBreaker(0, 1, Clock())
     with pytest.raises(ValueError):
         cbm.CircuitBreaker(1, -1, Clock())
+
+
+@pytest.mark.parametrize("closed_first", [True, False])
+def test_interrupted_call_gives_the_probe_slot_back(closed_first):
+    now = [0.0]
+    cb = cbm.CircuitBreaker(1, 10.0, lambda: now[0])
+
+    def interrupted():
+        raise KeyboardInterrupt
+
+    def down():
+        raise RuntimeError("down")
+
+    if not closed_first:
+        with pytest.raises(RuntimeError):
+            cb.call(down)
+        now[0] = 10.0
+        assert cb.state == cbm.HALF_OPEN
+    with pytest.raises(KeyboardInterrupt):
+        cb.call(interrupted)
+    assert cb.call(lambda: "up") == "up"  # not rejected
+    assert cb.state == cbm.CLOSED

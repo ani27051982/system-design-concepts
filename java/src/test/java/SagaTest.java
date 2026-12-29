@@ -134,4 +134,27 @@ class SagaTest {
         Saga.checkAll(1, 1, "a", "a");
         assertThrows(IllegalStateException.class, () -> Saga.checkAll(1, 1, "a", "b"));
     }
+
+    @Test
+    void failedSagaNeverGoesForwardAgain() {
+        boolean[] broken = {true};
+        Saga s = new Saga("s1", List.of(
+            new Saga.Step("reserve", () -> log.add("reserve"), () -> log.add("unreserve")),
+            new Saga.Step("charge", () -> {
+                if (broken[0]) throw new RuntimeException("card declined");
+                log.add("charge");
+            }, () -> log.add("refund"))));
+        assertFalse(s.run().success);
+        broken[0] = false;
+        Saga.Result r = s.run(); // charging now would sell stock that was given back
+        assertFalse(r.success);
+        assertEquals("charge", r.failedStep);
+        assertEquals(List.of("reserve", "unreserve"), log);
+    }
+
+    @Test
+    void stepNamesMustBeUnique() {
+        Saga.Step step = new Saga.Step("pay", () -> { }, () -> { });
+        assertThrows(IllegalArgumentException.class, () -> new Saga("s", List.of(step, step)));
+    }
 }

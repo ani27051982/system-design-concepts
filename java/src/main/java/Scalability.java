@@ -100,7 +100,8 @@ public class Scalability {
                 }
             }
             List<String> names = new ArrayList<>(servers.keySet());
-            String name = names.get(rr % names.size());
+            // floorMod: rr turns negative after 2^31 requests, and % would then give a negative index
+            String name = names.get(Math.floorMod(rr, names.size()));
             rr++;
             if (!shared) {
                 pins.put(session, name);

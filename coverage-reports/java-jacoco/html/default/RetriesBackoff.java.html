@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RetriesBackoff.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">RetriesBackoff.java</span></div><h1>RetriesBackoff.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RetriesBackoff.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">system-design-concepts</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">RetriesBackoff.java</span></div><h1>RetriesBackoff.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
 import java.util.List;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
@@ -64,15 +64,16 @@ import java.util.function.Supplier;
 <span class="fc" id="L64">        }</span>
 
         public boolean trySpend() {
-<span class="fc bfc" id="L67" title="All 2 branches covered.">            if (tokens &gt;= 1.0) {</span>
-<span class="fc" id="L68">                tokens -= 1.0;</span>
-<span class="fc" id="L69">                return true;</span>
+            // ten successes at ratio 0.1 add up to 0.9999999999999999, not to 1.0
+<span class="fc bfc" id="L68" title="All 2 branches covered.">            if (tokens &gt;= 1.0 - 1e-9) {</span>
+<span class="fc" id="L69">                tokens = Math.max(0.0, tokens - 1.0);</span>
+<span class="fc" id="L70">                return true;</span>
             }
-<span class="fc" id="L71">            return false;</span>
+<span class="fc" id="L72">            return false;</span>
         }
 
         public double tokens() {
-<span class="fc" id="L75">            return tokens;</span>
+<span class="fc" id="L76">            return tokens;</span>
         }
     }
 
@@ -85,77 +86,77 @@ import java.util.function.Supplier;
         private final Predicate&lt;Throwable&gt; retryable;
         private final RetryBudget budget;
         private final boolean jitter;
-<span class="fc" id="L88">        private final List&lt;Double&gt; delays = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L89">        private final List&lt;Double&gt; delays = new ArrayList&lt;&gt;();</span>
 
         public Retrier(int maxAttempts, double base, double cap, DoubleSupplier rand, DoubleConsumer sleep,
-<span class="fc" id="L91">                       Predicate&lt;Throwable&gt; retryable, RetryBudget budget, boolean jitter) {</span>
-<span class="fc bfc" id="L92" title="All 2 branches covered.">            if (maxAttempts &lt; 1) {</span>
-<span class="fc" id="L93">                throw new IllegalArgumentException(&quot;maxAttempts must be &gt;= 1&quot;);</span>
+<span class="fc" id="L92">                       Predicate&lt;Throwable&gt; retryable, RetryBudget budget, boolean jitter) {</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">            if (maxAttempts &lt; 1) {</span>
+<span class="fc" id="L94">                throw new IllegalArgumentException(&quot;maxAttempts must be &gt;= 1&quot;);</span>
             }
-<span class="fc" id="L95">            this.maxAttempts = maxAttempts;</span>
-<span class="fc" id="L96">            this.base = base;</span>
-<span class="fc" id="L97">            this.cap = cap;</span>
-<span class="fc" id="L98">            this.rand = rand;</span>
-<span class="fc" id="L99">            this.sleep = sleep;</span>
-<span class="fc" id="L100">            this.retryable = retryable;</span>
-<span class="fc" id="L101">            this.budget = budget;</span>
-<span class="fc" id="L102">            this.jitter = jitter;</span>
-<span class="fc" id="L103">        }</span>
+<span class="fc" id="L96">            this.maxAttempts = maxAttempts;</span>
+<span class="fc" id="L97">            this.base = base;</span>
+<span class="fc" id="L98">            this.cap = cap;</span>
+<span class="fc" id="L99">            this.rand = rand;</span>
+<span class="fc" id="L100">            this.sleep = sleep;</span>
+<span class="fc" id="L101">            this.retryable = retryable;</span>
+<span class="fc" id="L102">            this.budget = budget;</span>
+<span class="fc" id="L103">            this.jitter = jitter;</span>
+<span class="fc" id="L104">        }</span>
 
         public Retrier(int maxAttempts, double base, double cap, DoubleSupplier rand, DoubleConsumer sleep) {
-<span class="fc" id="L106">            this(maxAttempts, base, cap, rand, sleep, t -&gt; t instanceof RetryableException, null, true);</span>
-<span class="fc" id="L107">        }</span>
+<span class="fc" id="L107">            this(maxAttempts, base, cap, rand, sleep, t -&gt; t instanceof RetryableException, null, true);</span>
+<span class="fc" id="L108">        }</span>
 
         public List&lt;Double&gt; delays() {
-<span class="fc" id="L110">            return delays;</span>
+<span class="fc" id="L111">            return delays;</span>
         }
 
         public &lt;T&gt; T run(Supplier&lt;T&gt; fn) {
-<span class="fc" id="L114">            int attempt = 0;</span>
+<span class="fc" id="L115">            int attempt = 0;</span>
             while (true) {
                 T result;
                 try {
-<span class="fc" id="L118">                    result = fn.get();</span>
-<span class="fc" id="L119">                } catch (RuntimeException e) {</span>
-<span class="fc bfc" id="L120" title="All 2 branches covered.">                    if (!retryable.test(e)) {</span>
-<span class="fc" id="L121">                        throw e;</span>
+<span class="fc" id="L119">                    result = fn.get();</span>
+<span class="fc" id="L120">                } catch (RuntimeException e) {</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">                    if (!retryable.test(e)) {</span>
+<span class="fc" id="L122">                        throw e;</span>
                     }
-<span class="fc" id="L123">                    attempt++;</span>
-<span class="fc bfc" id="L124" title="All 2 branches covered.">                    if (attempt &gt;= maxAttempts) {</span>
-<span class="fc" id="L125">                        throw new RetriesExhaustedException(attempt, e);</span>
+<span class="fc" id="L124">                    attempt++;</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">                    if (attempt &gt;= maxAttempts) {</span>
+<span class="fc" id="L126">                        throw new RetriesExhaustedException(attempt, e);</span>
                     }
-<span class="fc bfc" id="L127" title="All 4 branches covered.">                    if (budget != null &amp;&amp; !budget.trySpend()) {</span>
-<span class="fc" id="L128">                        throw new RetriesExhaustedException(attempt, e);</span>
+<span class="fc bfc" id="L128" title="All 4 branches covered.">                    if (budget != null &amp;&amp; !budget.trySpend()) {</span>
+<span class="fc" id="L129">                        throw new RetriesExhaustedException(attempt, e);</span>
                     }
-<span class="fc" id="L130">                    double d = backoffDelay(attempt - 1, base, cap, jitter, rand);</span>
-<span class="fc" id="L131">                    delays.add(d);</span>
-<span class="fc" id="L132">                    sleep.accept(d);</span>
-<span class="fc" id="L133">                    continue;</span>
-<span class="fc" id="L134">                }</span>
-<span class="fc bfc" id="L135" title="All 2 branches covered.">                if (budget != null) {</span>
-<span class="fc" id="L136">                    budget.recordSuccess();</span>
+<span class="fc" id="L131">                    double d = backoffDelay(attempt - 1, base, cap, jitter, rand);</span>
+<span class="fc" id="L132">                    delays.add(d);</span>
+<span class="fc" id="L133">                    sleep.accept(d);</span>
+<span class="fc" id="L134">                    continue;</span>
+<span class="fc" id="L135">                }</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">                if (budget != null) {</span>
+<span class="fc" id="L137">                    budget.recordSuccess();</span>
                 }
-<span class="fc" id="L138">                return result;</span>
+<span class="fc" id="L139">                return result;</span>
             }
         }
     }
 
     static void check(boolean ok) {
-<span class="fc bfc" id="L144" title="All 2 branches covered.">        if (!ok) {</span>
-<span class="fc" id="L145">            throw new AssertionError(&quot;self-check failed&quot;);</span>
+<span class="fc bfc" id="L145" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L146">            throw new AssertionError(&quot;self-check failed&quot;);</span>
         }
-<span class="fc" id="L147">    }</span>
+<span class="fc" id="L148">    }</span>
 
     public static void main(String[] a) {
-<span class="fc" id="L150">        int[] n = {0};</span>
-<span class="fc" id="L151">        List&lt;Double&gt; slept = new ArrayList&lt;&gt;();</span>
-<span class="fc" id="L152">        Retrier r = new Retrier(5, 1, 10, null, slept::add, t -&gt; t instanceof RetryableException, null, false);</span>
-<span class="fc" id="L153">        String out = r.run(() -&gt; {</span>
-<span class="fc bfc" id="L154" title="All 2 branches covered.">            if (++n[0] &lt; 3) throw new RetryableException(&quot;503&quot;);</span>
-<span class="fc" id="L155">            return &quot;done&quot;;</span>
+<span class="fc" id="L151">        int[] n = {0};</span>
+<span class="fc" id="L152">        List&lt;Double&gt; slept = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L153">        Retrier r = new Retrier(5, 1, 10, null, slept::add, t -&gt; t instanceof RetryableException, null, false);</span>
+<span class="fc" id="L154">        String out = r.run(() -&gt; {</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">            if (++n[0] &lt; 3) throw new RetryableException(&quot;503&quot;);</span>
+<span class="fc" id="L156">            return &quot;done&quot;;</span>
         });
-<span class="fc" id="L157">        check(&quot;done&quot;.equals(out) &amp; slept.equals(List.of(1.0, 2.0)));</span>
-<span class="fc" id="L158">        System.out.println(&quot;RetriesBackoff ok&quot;);</span>
-<span class="fc" id="L159">    }</span>
+<span class="fc" id="L158">        check(&quot;done&quot;.equals(out) &amp; slept.equals(List.of(1.0, 2.0)));</span>
+<span class="fc" id="L159">        System.out.println(&quot;RetriesBackoff ok&quot;);</span>
+<span class="fc" id="L160">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

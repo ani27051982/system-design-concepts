@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Idempotency.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Idempotency.java</span></div><h1>Idempotency.java</h1><pre class="source lang-java linenums">import java.nio.charset.StandardCharsets;
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Idempotency.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">system-design-concepts</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Idempotency.java</span></div><h1>Idempotency.java</h1><pre class="source lang-java linenums">import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Map;
@@ -27,7 +27,7 @@ public class Idempotency {
         volatile long created;
 <span class="fc" id="L28">        final CountDownLatch done = new CountDownLatch(1);</span>
         volatile String result;
-        volatile RuntimeException error;
+        volatile Throwable error; // a RuntimeException or an Error
 
 <span class="fc" id="L32">        Record(String bodyHash, long created) {</span>
 <span class="fc" id="L33">            this.bodyHash = bodyHash;</span>
@@ -94,13 +94,13 @@ public class Idempotency {
 <span class="fc" id="L94">                throw new IllegalStateException(e);</span>
 <span class="fc" id="L95">            }</span>
 <span class="fc bfc" id="L96" title="All 2 branches covered.">            if (rec.error != null) {</span>
-<span class="fc" id="L97">                throw rec.error;</span>
+<span class="fc" id="L97">                throw unchecked(rec.error);</span>
             }
 <span class="fc" id="L99">            return rec.result;</span>
         }
         try {
 <span class="fc" id="L102">            rec.result = operation.get();</span>
-<span class="fc" id="L103">        } catch (RuntimeException e) {</span>
+<span class="fc" id="L103">        } catch (RuntimeException | Error e) { // an Error too, or the waiters would wait for ever</span>
 <span class="fc" id="L104">            rec.error = e;</span>
 <span class="fc" id="L105">            synchronized (this) {</span>
 <span class="fc" id="L106">                records.remove(key); // failures are not cached; the client may retry</span>
@@ -113,24 +113,31 @@ public class Idempotency {
 <span class="fc" id="L113">        return rec.result;</span>
     }
 
+    private static RuntimeException unchecked(Throwable t) {
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        if (t instanceof Error) {</span>
+<span class="fc" id="L118">            throw (Error) t;</span>
+        }
+<span class="fc" id="L120">        return (RuntimeException) t;</span>
+    }
+
     public synchronized int size() {
-<span class="fc" id="L117">        return records.size();</span>
+<span class="fc" id="L124">        return records.size();</span>
     }
 
     static void check(boolean ok) {
-<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (!ok) {</span>
-<span class="fc" id="L122">            throw new AssertionError(&quot;self-check failed&quot;);</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L129">            throw new AssertionError(&quot;self-check failed&quot;);</span>
         }
-<span class="fc" id="L124">    }</span>
+<span class="fc" id="L131">    }</span>
 
     public static void main(String[] a) {
-<span class="fc" id="L127">        Idempotency s = new Idempotency(() -&gt; 0L, 1000);</span>
-<span class="fc" id="L128">        int[] n = {0};</span>
-<span class="fc" id="L129">        Supplier&lt;String&gt; charge = () -&gt; &quot;charge-&quot; + (++n[0]);</span>
-<span class="fc" id="L130">        String r1 = s.execute(&quot;k&quot;, &quot;amount=5&quot;, charge);</span>
-<span class="fc" id="L131">        String r2 = s.execute(&quot;k&quot;, &quot;amount=5&quot;, charge);</span>
-<span class="fc" id="L132">        check(r1.equals(r2) &amp; Integer.valueOf(n[0]).equals(1));</span>
-<span class="fc" id="L133">        System.out.println(&quot;Idempotency ok&quot;);</span>
-<span class="fc" id="L134">    }</span>
+<span class="fc" id="L134">        Idempotency s = new Idempotency(() -&gt; 0L, 1000);</span>
+<span class="fc" id="L135">        int[] n = {0};</span>
+<span class="fc" id="L136">        Supplier&lt;String&gt; charge = () -&gt; &quot;charge-&quot; + (++n[0]);</span>
+<span class="fc" id="L137">        String r1 = s.execute(&quot;k&quot;, &quot;amount=5&quot;, charge);</span>
+<span class="fc" id="L138">        String r2 = s.execute(&quot;k&quot;, &quot;amount=5&quot;, charge);</span>
+<span class="fc" id="L139">        check(r1.equals(r2) &amp; Integer.valueOf(n[0]).equals(1));</span>
+<span class="fc" id="L140">        System.out.println(&quot;Idempotency ok&quot;);</span>
+<span class="fc" id="L141">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

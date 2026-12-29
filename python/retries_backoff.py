@@ -55,8 +55,9 @@ class RetryBudget:
         self.tokens = min(self.maximum, self.tokens + self.ratio)
 
     def try_spend(self) -> bool:
-        if self.tokens >= 1.0:
-            self.tokens -= 1.0
+        # ten successes at ratio 0.1 add up to 0.9999999999999999, not to 1.0
+        if self.tokens >= 1.0 - 1e-9:
+            self.tokens = max(0.0, self.tokens - 1.0)
             return True
         return False
 

@@ -203,4 +203,13 @@ class GeospatialTest {
         Geospatial.check(true);
         assertThrows(AssertionError.class, () -> Geospatial.check(false));
     }
+
+    @Test
+    void radiusThatReachesPastTheNeighborCellsIsRejected() {
+        // 45 degree cells: near 44.57 north this circle reaches 45.4 degrees east and west
+        Geospatial.GeohashIndex idx = new Geospatial.GeohashIndex(1);
+        assertThrows(IllegalArgumentException.class, () -> idx.radiusSearch(44.57, -45.18, 3531.6));
+        assertThrows(IllegalArgumentException.class,
+            () -> new Geospatial.GeohashIndex(3).radiusSearch(89.9, 10.0, 50.0)); // contains the pole
+    }
 }

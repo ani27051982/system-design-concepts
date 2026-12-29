@@ -81,3 +81,13 @@ def test_invalid_args(setup):
         RedisTokenBucket(r, 1, 0, lambda: 0.0)
     with pytest.raises(ValueError):
         rl.allow("a", cost=0)
+
+
+def test_servers_with_different_clocks_do_not_refill_the_same_second_twice(setup):
+    r, t, _ = setup
+    rl = RedisTokenBucket(r, capacity=1, refill_rate=1, clock=lambda: t[0])
+    allowed = 0
+    for i in range(20):  # two servers whose clocks differ by one second take turns
+        t[0] = 100.0 + i % 2
+        allowed += rl.allow("a")
+    assert allowed == 2

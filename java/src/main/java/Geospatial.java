@@ -28,6 +28,20 @@ public class Geospatial {
         return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
     }
 
+    /**
+     * How many degrees of latitude and longitude the circle reaches from its center. Its widest
+     * point lies nearer to the pole than the center, where a degree of longitude is shorter, so
+     * dividing by cos(lat) alone is too little.
+     */
+    static double[] circleReach(double lat, double radiusKm) {
+        double angle = radiusKm / EARTH_RADIUS_KM;
+        if (Math.abs(Math.toRadians(lat)) + angle >= Math.PI / 2) {
+            return new double[] {Math.toDegrees(angle), 360.0}; // the circle contains a pole
+        }
+        return new double[] {Math.toDegrees(angle),
+            Math.toDegrees(Math.asin(Math.sin(angle) / Math.cos(Math.toRadians(lat))))};
+    }
+
     public static String encode(double lat, double lon, int precision) {
         double latLo = -90, latHi = 90, lonLo = -180, lonHi = 180;
         StringBuilder out = new StringBuilder();
@@ -102,9 +116,10 @@ public class Geospatial {
         public List<Hit> radiusSearch(double lat, double lon, double radiusKm) {
             String center = encode(lat, lon, precision);
             double[] b = bounds(center);
-            double minCellKm = Math.min((b[1] - b[0]) * 111.0,
-                    (b[3] - b[2]) * 111.0 * Math.cos(Math.toRadians(Math.max(Math.abs(b[0]), Math.abs(b[1])))));
-            if (radiusKm > minCellKm) throw new IllegalArgumentException("radius larger than a cell");
+            double[] reach = circleReach(lat, radiusKm);
+            if (reach[0] > b[1] - b[0] || reach[1] > b[3] - b[2]) {
+                throw new IllegalArgumentException("radius larger than a cell");
+            }
             List<String> cellsToScan = new ArrayList<>();
             cellsToScan.add(center);
             cellsToScan.addAll(neighbors(center));

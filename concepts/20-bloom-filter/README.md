@@ -23,7 +23,7 @@ flowchart LR
 - What happens if you insert more than the expected items?
 
 ## In the wild
-Bloom filters are used in LSM-tree databases such as Cassandra, HBase and RocksDB to avoid reading SSTables that lack a key, and in Chrome's early Safe Browsing design.
+Bloom filters are used in LSM-tree databases such as Cassandra, HBase and RocksDB to avoid reading on-disk files that lack a key, and in Chrome's early Safe Browsing design.
 
 ## Code
 - [Python implementation](../../python/bloom_filter.py)

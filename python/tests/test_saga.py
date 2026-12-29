@@ -93,3 +93,36 @@ def test_retry_after_compensation_failure_does_not_redo_compensated():
 def test_empty_saga_rejected():
     with pytest.raises(ValueError):
         Saga("s", [])
+
+
+def test_failed_saga_never_goes_forward_again():
+    log, broken = [], [True]
+
+    def charge():
+        if broken[0]:
+            raise RuntimeError("card declined")
+        log.append("charge")
+
+    saga = Saga("s1", [Step("reserve", lambda: log.append("reserve"), lambda: log.append("unreserve")),
+                       Step("charge", charge, lambda: log.append("refund"))])
+    assert not saga.run().success
+    broken[0] = False
+    res = saga.run()  # charging now would sell stock that was given back
+    assert not res.success and res.failed_step == "charge"
+    assert log == ["reserve", "unreserve"]
+
+
+def test_rerun_retries_only_the_stuck_compensation():
+    log, stuck = [], ["b"]
+    saga = Saga("s1", make(log, fail_at="c", comp_fail=stuck))
+    assert saga.run().compensated == ["a"]
+    stuck.clear()
+    res = saga.run()
+    assert res.compensated == ["b", "a"] and res.compensation_errors == {}
+    assert log.count("undo:a") == 1 and log.count("undo:b") == 1
+
+
+def test_step_names_must_be_unique():
+    step = Step("pay", lambda: None, lambda: None)
+    with pytest.raises(ValueError):
+        Saga("s", [step, step])

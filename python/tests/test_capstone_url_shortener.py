@@ -141,3 +141,14 @@ def test_generated_code_collision_with_alias_is_skipped():
     code = svc.shorten("c", "https://example.com/gen")
     assert code == second != first
     assert svc.resolve(first) == (302, "https://example.com/alias")
+
+
+def test_exhausted_sequence_never_hands_out_an_id_twice():
+    gen = cu.IdGenerator(1, lambda: T0)
+    ids = set()
+    for _ in range(4096):
+        ids.add(gen.next_id())
+    for _ in range(3):  # still the same millisecond
+        with pytest.raises(RuntimeError):
+            gen.next_id()
+    assert len(ids) == 4096

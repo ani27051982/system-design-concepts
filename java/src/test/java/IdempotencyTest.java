@@ -294,4 +294,35 @@ class IdempotencyTest {
         assertEquals("done", s.execute("k", "b", this::op));
         assertEquals(0, counter.get());
     }
+
+    @Test
+    void errorInTheOperationReachesTheWaitersInsteadOfBlockingThem() throws Exception {
+        Idempotency store = new Idempotency(() -> 0L, 1000);
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch fail = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<String> owner = pool.submit(() -> store.execute("k", "b", () -> {
+                started.countDown();
+                try { fail.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                throw new OutOfMemoryError("simulated");
+            }));
+            started.await();
+            Thread[] waiting = new Thread[1];
+            java.util.concurrent.Future<String> waiter = pool.submit(() -> {
+                waiting[0] = Thread.currentThread();
+                return store.execute("k", "b", () -> "never runs");
+            });
+            while (waiting[0] == null || waiting[0].getState() != Thread.State.WAITING) Thread.sleep(1);
+            fail.countDown();
+            for (java.util.concurrent.Future<String> f : java.util.List.of(owner, waiter)) {
+                java.util.concurrent.ExecutionException e = assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> f.get(5, java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(e.getCause() instanceof OutOfMemoryError);
+            }
+            assertEquals(0, store.size());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

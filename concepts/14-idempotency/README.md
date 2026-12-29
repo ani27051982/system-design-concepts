@@ -1,6 +1,6 @@
 # 14. Idempotency
 
-Networks drop responses, so clients retry, and a retried "charge the card" must not charge twice. An idempotency key makes the retry safe: the first request with a key runs and its result is stored; duplicates replay that result. This module also detects key reuse with a different body (by hash), makes concurrent in-flight duplicates wait for the first call so the operation runs exactly once, and expires records after a TTL.
+Networks drop responses, so clients retry, and a retried "charge the card" must not charge twice. An idempotency key makes the retry safe: the first request with a key runs and its result is stored; duplicates replay that result. This module also detects key reuse with a different body (by hash), makes concurrent in-flight duplicates wait for the first call so the operation runs only once for all of them, and expires records after a TTL.
 
 ```mermaid
 sequenceDiagram

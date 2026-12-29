@@ -133,3 +133,18 @@ def test_collapsed_waiters_share_origin_error():
         th.join(timeout=10)
     assert origin.calls == 1
     assert len(errors) == 5
+
+
+def test_waiters_get_a_timeout_when_the_leading_fetch_takes_too_long():
+    origin = cdn.Origin()
+    origin.publish("/slow", b"x")
+    origin.gate = threading.Event()
+    edge = cdn.Edge(origin, lambda: 0.0, wait_seconds=0.05)
+    leader = threading.Thread(target=edge.get, args=("/slow",))
+    leader.start()
+    assert origin.entered.wait(5)
+    with pytest.raises(TimeoutError):
+        edge.get("/slow")
+    origin.gate.set()
+    leader.join(5)
+    assert edge.get("/slow").status == "HIT"

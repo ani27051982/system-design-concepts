@@ -165,4 +165,13 @@ class ObservabilityTest {
         }
         assertTrue(bos.toString().contains("Observability ok"));
     }
+
+    @Test
+    void percentileIsNotPushedUpByRounding() {
+        Observability.Histogram h = new Observability.Histogram();
+        for (int v = 1; v <= 1000; v++) h.observe(v);
+        assertEquals(161, h.percentile(16.1));
+        assertEquals(999, h.percentile(99.9));
+        assertEquals(1, h.percentile(1e-12));
+    }
 }

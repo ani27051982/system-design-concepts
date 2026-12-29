@@ -60,7 +60,7 @@ public class ApiGatewayDiscovery {
             if (live.isEmpty()) return null;
             int i = cursor.getOrDefault(service, 0);
             cursor.put(service, i + 1);
-            return live.get(i % live.size());
+            return live.get(Math.floorMod(i, live.size())); // i turns negative after 2^31 picks
         }
     }
 
@@ -88,7 +88,10 @@ public class ApiGatewayDiscovery {
         private String match(String path) {
             String bestPrefix = null;
             for (String prefix : routes.keySet()) {
-                if (path.startsWith(prefix) && (bestPrefix == null || prefix.length() > bestPrefix.length())) {
+                // whole path segments only: /users must not catch /users-admin
+                String base = prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix;
+                boolean hit = path.equals(base) || path.startsWith(base + "/");
+                if (hit && (bestPrefix == null || prefix.length() > bestPrefix.length())) {
                     bestPrefix = prefix;
                 }
             }

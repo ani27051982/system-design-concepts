@@ -173,4 +173,18 @@ class ApiGatewayDiscoveryTest {
         assertTrue(g.handle("good", "/users/admin/x", "").body.contains("a1"));
         assertTrue(g.handle("good", "/users/7", "").body.contains("u1"));
     }
+
+    @Test
+    void prefixMatchesWholePathSegmentsOnly() {
+        ApiGatewayDiscovery.ServiceRegistry reg = new ApiGatewayDiscovery.ServiceRegistry(10, () -> 0L);
+        reg.register("users", "u1");
+        ApiGatewayDiscovery.Gateway gw = new ApiGatewayDiscovery.Gateway(
+            reg, java.util.Set.of("tok"), java.util.Map.of("/users", "users"));
+        assertEquals(200, gw.handle("tok", "/users", "").status);
+        assertEquals(200, gw.handle("tok", "/users/1", "").status);
+        assertEquals(404, gw.handle("tok", "/users-admin/1", "").status);
+        ApiGatewayDiscovery.Gateway everything = new ApiGatewayDiscovery.Gateway(
+            reg, java.util.Set.of("tok"), java.util.Map.of("/", "users"));
+        assertEquals(200, everything.handle("tok", "/anything", "").status);
+    }
 }

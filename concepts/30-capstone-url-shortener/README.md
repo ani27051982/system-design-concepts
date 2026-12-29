@@ -20,7 +20,7 @@ flowchart LR
 ## Tradeoffs
 - 301 reduces load but browsers cache it, so later clicks are invisible and edits do not propagate.
 - 302 keeps every click on your servers and allows changing the target.
-- Time-based ids are coordination-free but expose rough creation time.
+- Time-based ids are coordination-free but expose rough creation time, and they are long: a 64-bit id takes 10 or 11 base62 characters, while a counter of 56 billion links fits in 6.
 - Random codes avoid enumeration; sequential-looking codes are guessable.
 - Caching hot links is very effective because reads vastly outnumber writes.
 

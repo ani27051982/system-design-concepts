@@ -10,8 +10,9 @@ client may retry.
 
 Production note: persist records in a database/Redis with a unique constraint on
 the key (insert-if-absent is the lock), store response status and headers, use a
-lease/timeout for in-flight records whose worker crashed, and scope keys per
-customer.
+lease/timeout for in-flight records whose worker crashed, scope keys per
+customer, and delete expired records in the background (here a record is only
+dropped when its key comes back, so the map keeps growing).
 """
 import hashlib
 import threading

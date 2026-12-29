@@ -135,3 +135,12 @@ def test_span_durations_feed_histogram():
         h.observe(s.duration)
     assert h.percentile(50) == pytest.approx(0.2)
     assert h.percentile(99) == pytest.approx(0.4)
+
+
+def test_percentile_is_not_pushed_up_by_rounding():
+    h = Histogram()
+    for v in range(1, 1001):
+        h.observe(v)
+    assert h.percentile(16.1) == 161
+    assert h.percentile(99.9) == 999
+    assert h.percentile(1e-12) == 1

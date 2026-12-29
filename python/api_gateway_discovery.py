@@ -61,8 +61,11 @@ class Gateway:
     def _match(self, path: str) -> Optional[str]:
         best = None  # type: Optional[Tuple[int, str]]
         for prefix, service in self.routes.items():
-            if path.startswith(prefix) and (best is None or len(prefix) > best[0]):
-                best = (len(prefix), service)
+            # whole path segments only: /users must not catch /users-admin
+            base = prefix.rstrip("/")
+            hit = path == base or path.startswith(base + "/")
+            if hit and (best is None or len(base) > best[0]):
+                best = (len(base), service)
         return best[1] if best else None
 
     def handle(self, token: Optional[str], path: str, body: str = "") -> Response:

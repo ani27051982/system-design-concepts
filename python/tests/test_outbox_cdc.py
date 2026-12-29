@@ -102,3 +102,34 @@ def test_rolled_back_transaction_does_not_consume_event_id():
 def test_next_event_id_is_monotonic_from_one():
     db = oc.Database()
     assert [db.next_event_id(), db.next_event_id(), db.next_event_id()] == [1, 2, 3]
+
+
+def test_overlapping_transactions_both_survive():
+    db, broker = oc.Database(), oc.Broker()
+    oc.place_order(db, "o0", 1)
+    first, second = db.transaction(), db.transaction()
+    with first as t1:
+        with second as t2:
+            t1.insert_order("o1", 1)
+            t1.add_outbox("OrderPlaced", {"order_id": "o1"})
+            t2.insert_order("o2", 2)
+            t2.add_outbox("OrderPlaced", {"order_id": "o2"})
+            oc.Relay(db, broker).run_once()  # marks o0 sent while both are open
+    assert sorted(db.orders) == ["o0", "o1", "o2"]
+    assert [r["sent"] for r in db.outbox] == [True, False, False]
+    assert sorted(r["id"] for r in db.outbox) == [1, 2, 3]
+
+
+def test_same_order_in_two_open_transactions_commits_once():
+    db = oc.Database()
+    with pytest.raises(ValueError):
+        with db.transaction() as t1:
+            t1.insert_order("o1", 1)
+            with db.transaction() as t2:
+                t2.insert_order("o1", 2)
+    assert db.orders["o1"]["total"] == 2
+    with pytest.raises(ValueError):
+        with db.transaction() as t3:
+            t3.insert_order("o9", 1)
+            t3.insert_order("o9", 1)
+    assert "o9" not in db.orders

@@ -40,7 +40,7 @@ class LockService:
         return None
 
     def acquire(self, name: str, owner: str, ttl: Optional[float] = None) -> Optional[Lease]:
-        """Return a new lease, or None if someone else holds a live lease."""
+        """Return a new lease, or None while a live lease exists (your own included)."""
         if self._live(name) is not None:
             return None
         ttl = self._default_ttl if ttl is None else ttl
@@ -58,6 +58,8 @@ class LockService:
         if current is None or current.token != lease.token:
             return None
         ttl = self._default_ttl if ttl is None else ttl
+        if ttl <= 0:
+            raise ValueError("ttl must be positive")
         renewed = current._replace(expires_at=self._clock() + ttl)
         self._leases[lease.name] = renewed
         return renewed

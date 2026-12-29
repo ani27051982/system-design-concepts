@@ -143,3 +143,13 @@ def test_per_client_with_window():
 def test_window_rejects_each_invalid_config_side(limit, window):
     with pytest.raises(ValueError):
         rl.SlidingWindowLog(limit, window, Clock())
+
+
+def test_token_bucket_does_not_refill_the_same_second_twice():
+    t = [100.0]
+    bucket = rl.TokenBucket(1, 1, lambda: t[0])
+    allowed = 0
+    for i in range(20):  # two servers whose clocks differ by one second take turns
+        t[0] = 100.0 + i % 2
+        allowed += bucket.allow()
+    assert allowed == 2

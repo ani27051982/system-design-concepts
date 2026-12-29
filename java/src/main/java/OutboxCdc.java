@@ -39,8 +39,8 @@ public class OutboxCdc {
     }
 
     public static class Database {
-        public Map<String, Integer> orders = new LinkedHashMap<>();
-        public List<OutboxRow> outbox = new ArrayList<>();
+        public final Map<String, Integer> orders = new LinkedHashMap<>();
+        public final List<OutboxRow> outbox = new ArrayList<>();
         long nextEventId = 1;
 
         public Transaction begin() { return new Transaction(this); }
@@ -64,37 +64,36 @@ public class OutboxCdc {
         }
     }
 
+    /**
+     * Stages only its own new rows, so transactions that overlap (or a relay that marks a row
+     * sent meanwhile) cannot overwrite each other's work.
+     */
     public static class Transaction {
         private final Database db;
-        private final Map<String, Integer> orders;
-        private final List<OutboxRow> outbox = new ArrayList<>();
-        private long counter;
+        private final Map<String, Integer> orders = new LinkedHashMap<>();
+        private final List<String[]> outbox = new ArrayList<>(); // {type, orderId}
 
-        Transaction(Database db) {
-            this.db = db;
-            this.orders = new LinkedHashMap<>(db.orders);
-            for (OutboxRow r : db.outbox) {
-                OutboxRow c = new OutboxRow(r.id, r.type, r.orderId);
-                c.sent = r.sent;
-                outbox.add(c);
-            }
-            this.counter = db.nextEventId;
+        Transaction(Database db) { this.db = db; }
+
+        private void checkNew(String id) {
+            if (db.orders.containsKey(id)) throw new IllegalArgumentException("duplicate order " + id);
         }
 
         public void insertOrder(String id, int total) {
-            if (orders.containsKey(id)) throw new IllegalArgumentException("duplicate order " + id);
-            orders.put(id, total);
+            checkNew(id);
+            if (orders.putIfAbsent(id, total) != null) throw new IllegalArgumentException("duplicate order " + id);
         }
 
-        public long addOutbox(String type, String orderId) {
-            long id = counter++;
-            outbox.add(new OutboxRow(id, type, orderId));
-            return id;
+        public void addOutbox(String type, String orderId) { outbox.add(new String[] {type, orderId}); }
+
+        /** Checks the unique key again, then adds everything. */
+        public void commit() {
+            for (String id : orders.keySet()) checkNew(id);
+            db.orders.putAll(orders);
+            for (String[] r : outbox) db.outbox.add(new OutboxRow(db.nextEventId++, r[0], r[1]));
         }
 
-        public void commit() { db.orders = orders; db.outbox = outbox; db.nextEventId = counter; }
-
-        public void rollback() { /* staged copies are simply discarded */ }
+        public void rollback() { /* the staged rows are simply discarded */ }
     }
 
     public static class Relay {

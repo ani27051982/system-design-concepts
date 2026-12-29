@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CapstoneUrlShortener.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">CapstoneUrlShortener.java</span></div><h1>CapstoneUrlShortener.java</h1><pre class="source lang-java linenums">import java.nio.charset.StandardCharsets;
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CapstoneUrlShortener.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">system-design-concepts</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">CapstoneUrlShortener.java</span></div><h1>CapstoneUrlShortener.java</h1><pre class="source lang-java linenums">import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.math.BigInteger;
 import java.util.*;
@@ -47,87 +47,88 @@ public class CapstoneUrlShortener {
 <span class="fc" id="L47">            long now = clockMs.getAsLong();</span>
 <span class="fc bfc" id="L48" title="All 2 branches covered.">            if (now &lt; lastMs) throw new IllegalStateException(&quot;clock moved backwards&quot;);</span>
 <span class="fc bfc" id="L49" title="All 2 branches covered.">            if (now == lastMs) {</span>
-<span class="fc" id="L50">                seq = (seq + 1) &amp; 0xFFF;</span>
-<span class="fc bfc" id="L51" title="All 2 branches covered.">                if (seq == 0) throw new IllegalStateException(&quot;sequence exhausted for this millisecond&quot;);</span>
+                // keep the state: wrapping to 0 would hand out old ids again
+<span class="fc bfc" id="L51" title="All 2 branches covered.">                if (seq == 0xFFF) throw new IllegalStateException(&quot;sequence exhausted for this millisecond&quot;);</span>
+<span class="fc" id="L52">                seq++;</span>
             } else {
-<span class="fc" id="L53">                seq = 0;</span>
+<span class="fc" id="L54">                seq = 0;</span>
             }
-<span class="fc" id="L55">            lastMs = now;</span>
-<span class="fc" id="L56">            return ((now - EPOCH_MS) &lt;&lt; 22) | (machine &lt;&lt; 12) | seq;</span>
+<span class="fc" id="L56">            lastMs = now;</span>
+<span class="fc" id="L57">            return ((now - EPOCH_MS) &lt;&lt; 22) | (machine &lt;&lt; 12) | seq;</span>
         }
     }
 
     public static class Record {
         public final String url; public final int status;
-<span class="fc" id="L62">        Record(String url, int status) { this.url = url; this.status = status; }</span>
+<span class="fc" id="L63">        Record(String url, int status) { this.url = url; this.status = status; }</span>
     }
 
     public static class ShardRouter {
-<span class="fc" id="L66">        public final List&lt;Map&lt;String, Record&gt;&gt; shards = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L67">        public final List&lt;Map&lt;String, Record&gt;&gt; shards = new ArrayList&lt;&gt;();</span>
         public int reads;
-<span class="fc bfc" id="L68" title="All 2 branches covered.">        public ShardRouter(int n) { for (int i = 0; i &lt; n; i++) shards.add(new HashMap&lt;&gt;()); }</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">        public ShardRouter(int n) { for (int i = 0; i &lt; n; i++) shards.add(new HashMap&lt;&gt;()); }</span>
 
         private Map&lt;String, Record&gt; shard(String code) {
             try {
-<span class="fc" id="L72">                byte[] d = MessageDigest.getInstance(&quot;MD5&quot;).digest(code.getBytes(StandardCharsets.UTF_8));</span>
-<span class="fc" id="L73">                return shards.get(new BigInteger(1, d).mod(BigInteger.valueOf(shards.size())).intValue());</span>
-<span class="fc" id="L74">            } catch (Exception e) { throw new IllegalStateException(e); }</span>
+<span class="fc" id="L73">                byte[] d = MessageDigest.getInstance(&quot;MD5&quot;).digest(code.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L74">                return shards.get(new BigInteger(1, d).mod(BigInteger.valueOf(shards.size())).intValue());</span>
+<span class="fc" id="L75">            } catch (Exception e) { throw new IllegalStateException(e); }</span>
         }
 
-<span class="fc bfc" id="L77" title="All 2 branches covered.">        public boolean putIfAbsent(String code, Record r) { return shard(code).putIfAbsent(code, r) == null; }</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        public boolean putIfAbsent(String code, Record r) { return shard(code).putIfAbsent(code, r) == null; }</span>
 
-<span class="fc" id="L79">        public Record get(String code) { reads++; return shard(code).get(code); }</span>
+<span class="fc" id="L80">        public Record get(String code) { reads++; return shard(code).get(code); }</span>
     }
 
     public static class LruCache {
         private final int capacity;
-<span class="fc" id="L84">        private final LinkedHashMap&lt;String, Record&gt; map = new LinkedHashMap&lt;&gt;(16, 0.75f, true);</span>
+<span class="fc" id="L85">        private final LinkedHashMap&lt;String, Record&gt; map = new LinkedHashMap&lt;&gt;(16, 0.75f, true);</span>
         public int hits, misses;
-<span class="fc" id="L86">        public LruCache(int capacity) { this.capacity = capacity; }</span>
+<span class="fc" id="L87">        public LruCache(int capacity) { this.capacity = capacity; }</span>
 
         public Record get(String k) {
-<span class="fc" id="L89">            Record r = map.get(k);</span>
-<span class="fc bfc" id="L90" title="All 2 branches covered.">            if (r == null) misses++; else hits++;</span>
-<span class="fc" id="L91">            return r;</span>
+<span class="fc" id="L90">            Record r = map.get(k);</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">            if (r == null) misses++; else hits++;</span>
+<span class="fc" id="L92">            return r;</span>
         }
 
         public void put(String k, Record r) {
-<span class="fc" id="L95">            map.put(k, r);</span>
-<span class="fc bfc" id="L96" title="All 2 branches covered.">            while (map.size() &gt; capacity) {</span>
-<span class="fc" id="L97">                Iterator&lt;String&gt; it = map.keySet().iterator();</span>
-<span class="fc" id="L98">                it.next();</span>
-<span class="fc" id="L99">                it.remove();</span>
-<span class="fc" id="L100">            }</span>
-<span class="fc" id="L101">        }</span>
+<span class="fc" id="L96">            map.put(k, r);</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">            while (map.size() &gt; capacity) {</span>
+<span class="fc" id="L98">                Iterator&lt;String&gt; it = map.keySet().iterator();</span>
+<span class="fc" id="L99">                it.next();</span>
+<span class="fc" id="L100">                it.remove();</span>
+<span class="fc" id="L101">            }</span>
+<span class="fc" id="L102">        }</span>
 
-<span class="fc" id="L103">        public boolean contains(String k) { return map.containsKey(k); }</span>
+<span class="fc" id="L104">        public boolean contains(String k) { return map.containsKey(k); }</span>
     }
 
     static class TokenBucket {
         final double capacity, rate; final LongSupplier clockMs;
         double tokens; long last;
-<span class="fc" id="L109">        TokenBucket(double capacity, double rate, LongSupplier clockMs) {</span>
-<span class="fc" id="L110">            this.capacity = capacity; this.rate = rate; this.clockMs = clockMs;</span>
-<span class="fc" id="L111">            tokens = capacity; last = clockMs.getAsLong();</span>
-<span class="fc" id="L112">        }</span>
+<span class="fc" id="L110">        TokenBucket(double capacity, double rate, LongSupplier clockMs) {</span>
+<span class="fc" id="L111">            this.capacity = capacity; this.rate = rate; this.clockMs = clockMs;</span>
+<span class="fc" id="L112">            tokens = capacity; last = clockMs.getAsLong();</span>
+<span class="fc" id="L113">        }</span>
 
         boolean allow() {
-<span class="fc" id="L115">            long now = clockMs.getAsLong();</span>
-<span class="fc" id="L116">            tokens = Math.min(capacity, tokens + (now - last) / 1000.0 * rate);</span>
-<span class="fc" id="L117">            last = now;</span>
-<span class="fc bfc" id="L118" title="All 2 branches covered.">            if (tokens &gt;= 1) { tokens -= 1; return true; }</span>
-<span class="fc" id="L119">            return false;</span>
+<span class="fc" id="L116">            long now = Math.max(clockMs.getAsLong(), last); // a clock step back neither takes nor adds tokens</span>
+<span class="fc" id="L117">            tokens = Math.min(capacity, tokens + (now - last) / 1000.0 * rate);</span>
+<span class="fc" id="L118">            last = now;</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            if (tokens &gt;= 1) { tokens -= 1; return true; }</span>
+<span class="fc" id="L120">            return false;</span>
         }
     }
 
     public static class Redirect {
         public final int status; public final String location;
-<span class="fc" id="L125">        Redirect(int status, String location) { this.status = status; this.location = location; }</span>
+<span class="fc" id="L126">        Redirect(int status, String location) { this.status = status; this.location = location; }</span>
     }
 
     public static class ClickEvent {
         public final String code, client; public final long ts;
-<span class="fc" id="L130">        ClickEvent(String code, String client, long ts) { this.code = code; this.client = client; this.ts = ts; }</span>
+<span class="fc" id="L131">        ClickEvent(String code, String client, long ts) { this.code = code; this.client = client; this.ts = ts; }</span>
     }
 
     public static class UrlShortener {
@@ -136,71 +137,71 @@ public class CapstoneUrlShortener {
         public final ShardRouter store;
         public final LruCache cache;
         private final double rateCapacity, ratePerSec;
-<span class="fc" id="L139">        private final Map&lt;String, TokenBucket&gt; buckets = new HashMap&lt;&gt;();</span>
-<span class="fc" id="L140">        public final Deque&lt;ClickEvent&gt; clickQueue = new ArrayDeque&lt;&gt;();</span>
+<span class="fc" id="L140">        private final Map&lt;String, TokenBucket&gt; buckets = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L141">        public final Deque&lt;ClickEvent&gt; clickQueue = new ArrayDeque&lt;&gt;();</span>
 
-<span class="fc" id="L142">        public UrlShortener(LongSupplier clockMs, int shards, int cacheSize, int rateCapacity, double ratePerSec) {</span>
-<span class="fc" id="L143">            this.clockMs = clockMs;</span>
-<span class="fc" id="L144">            this.ids = new IdGenerator(1, clockMs);</span>
-<span class="fc" id="L145">            this.store = new ShardRouter(shards);</span>
-<span class="fc" id="L146">            this.cache = new LruCache(cacheSize);</span>
-<span class="fc" id="L147">            this.rateCapacity = rateCapacity; this.ratePerSec = ratePerSec;</span>
-<span class="fc" id="L148">        }</span>
+<span class="fc" id="L143">        public UrlShortener(LongSupplier clockMs, int shards, int cacheSize, int rateCapacity, double ratePerSec) {</span>
+<span class="fc" id="L144">            this.clockMs = clockMs;</span>
+<span class="fc" id="L145">            this.ids = new IdGenerator(1, clockMs);</span>
+<span class="fc" id="L146">            this.store = new ShardRouter(shards);</span>
+<span class="fc" id="L147">            this.cache = new LruCache(cacheSize);</span>
+<span class="fc" id="L148">            this.rateCapacity = rateCapacity; this.ratePerSec = ratePerSec;</span>
+<span class="fc" id="L149">        }</span>
 
         /** alias may be null; permanent selects 301 instead of 302. */
         public String shorten(String client, String url, String alias, boolean permanent) {
-<span class="fc bfc" id="L152" title="All 4 branches covered.">            if (!(url.startsWith(&quot;http://&quot;) || url.startsWith(&quot;https://&quot;)))</span>
-<span class="fc" id="L153">                throw new IllegalArgumentException(&quot;url must be http(s)&quot;);</span>
-<span class="fc" id="L154">            TokenBucket b = buckets.computeIfAbsent(client, k -&gt; new TokenBucket(rateCapacity, ratePerSec, clockMs));</span>
-<span class="fc bfc" id="L155" title="All 2 branches covered.">            if (!b.allow()) throw new RateLimited(client);</span>
-<span class="fc bfc" id="L156" title="All 2 branches covered.">            Record rec = new Record(url, permanent ? 301 : 302);</span>
-<span class="fc bfc" id="L157" title="All 2 branches covered.">            if (alias != null) {</span>
-<span class="fc bfc" id="L158" title="All 4 branches covered.">                boolean valid = alias.length() &gt;= 3 &amp;&amp; alias.length() &lt;= 20;</span>
-<span class="fc bfc" id="L159" title="All 4 branches covered.">                for (char c : alias.toCharArray()) if (ALPHABET.indexOf(c) &lt; 0) valid = false;</span>
-<span class="fc bfc" id="L160" title="All 2 branches covered.">                if (!valid) throw new IllegalArgumentException(&quot;alias must be 3-20 base62 characters&quot;);</span>
-<span class="fc bfc" id="L161" title="All 2 branches covered.">                if (!store.putIfAbsent(alias, rec)) throw new AliasTaken(alias);</span>
-<span class="fc" id="L162">                return alias;</span>
+<span class="fc bfc" id="L153" title="All 4 branches covered.">            if (!(url.startsWith(&quot;http://&quot;) || url.startsWith(&quot;https://&quot;)))</span>
+<span class="fc" id="L154">                throw new IllegalArgumentException(&quot;url must be http(s)&quot;);</span>
+<span class="fc" id="L155">            TokenBucket b = buckets.computeIfAbsent(client, k -&gt; new TokenBucket(rateCapacity, ratePerSec, clockMs));</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">            if (!b.allow()) throw new RateLimited(client);</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">            Record rec = new Record(url, permanent ? 301 : 302);</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">            if (alias != null) {</span>
+<span class="fc bfc" id="L159" title="All 4 branches covered.">                boolean valid = alias.length() &gt;= 3 &amp;&amp; alias.length() &lt;= 20;</span>
+<span class="fc bfc" id="L160" title="All 4 branches covered.">                for (char c : alias.toCharArray()) if (ALPHABET.indexOf(c) &lt; 0) valid = false;</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">                if (!valid) throw new IllegalArgumentException(&quot;alias must be 3-20 base62 characters&quot;);</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">                if (!store.putIfAbsent(alias, rec)) throw new AliasTaken(alias);</span>
+<span class="fc" id="L163">                return alias;</span>
             }
             while (true) {
-<span class="fc" id="L165">                String code = base62Encode(ids.nextId());</span>
-<span class="fc bfc" id="L166" title="All 2 branches covered.">                if (store.putIfAbsent(code, rec)) return code;</span>
-<span class="fc" id="L167">            }</span>
+<span class="fc" id="L166">                String code = base62Encode(ids.nextId());</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">                if (store.putIfAbsent(code, rec)) return code;</span>
+<span class="fc" id="L168">            }</span>
         }
 
         /** Returns null for unknown codes (404). */
         public Redirect resolve(String code, String client) {
-<span class="fc" id="L172">            Record r = cache.get(code);</span>
-<span class="fc bfc" id="L173" title="All 2 branches covered.">            if (r == null) {</span>
-<span class="fc" id="L174">                r = store.get(code);</span>
-<span class="fc bfc" id="L175" title="All 2 branches covered.">                if (r == null) return null;</span>
-<span class="fc" id="L176">                cache.put(code, r);</span>
+<span class="fc" id="L173">            Record r = cache.get(code);</span>
+<span class="fc bfc" id="L174" title="All 2 branches covered.">            if (r == null) {</span>
+<span class="fc" id="L175">                r = store.get(code);</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">                if (r == null) return null;</span>
+<span class="fc" id="L177">                cache.put(code, r);</span>
             }
-<span class="fc" id="L178">            clickQueue.add(new ClickEvent(code, client, clockMs.getAsLong()));</span>
-<span class="fc" id="L179">            return new Redirect(r.status, r.url);</span>
+<span class="fc" id="L179">            clickQueue.add(new ClickEvent(code, client, clockMs.getAsLong()));</span>
+<span class="fc" id="L180">            return new Redirect(r.status, r.url);</span>
         }
 
         public Map&lt;String, Integer&gt; drainAnalytics() {
-<span class="fc" id="L183">            Map&lt;String, Integer&gt; counts = new HashMap&lt;&gt;();</span>
-<span class="fc bfc" id="L184" title="All 2 branches covered.">            while (!clickQueue.isEmpty()) counts.merge(clickQueue.poll().code, 1, Integer::sum);</span>
-<span class="fc" id="L185">            return counts;</span>
+<span class="fc" id="L184">            Map&lt;String, Integer&gt; counts = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">            while (!clickQueue.isEmpty()) counts.merge(clickQueue.poll().code, 1, Integer::sum);</span>
+<span class="fc" id="L186">            return counts;</span>
         }
     }
 
     static void check(boolean ok) {
-<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (!ok) throw new AssertionError(&quot;self-check failed&quot;);</span>
-<span class="fc" id="L191">    }</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (!ok) throw new AssertionError(&quot;self-check failed&quot;);</span>
+<span class="fc" id="L192">    }</span>
 
     static void checkEq(Object expected, Object actual) {
-<span class="fc" id="L194">        check(Objects.equals(expected, actual));</span>
-<span class="fc" id="L195">    }</span>
+<span class="fc" id="L195">        check(Objects.equals(expected, actual));</span>
+<span class="fc" id="L196">    }</span>
 
     public static void main(String[] a) {
-<span class="fc" id="L198">        UrlShortener s = new UrlShortener(() -&gt; 1_700_000_100_000L, 4, 100, 5, 1.0);</span>
-<span class="fc" id="L199">        String code = s.shorten(&quot;c1&quot;, &quot;https://example.com/a/very/long/path&quot;, null, false);</span>
-<span class="fc" id="L200">        Redirect r = s.resolve(code, &quot;anon&quot;);</span>
-<span class="fc" id="L201">        checkEq(302, r.status);</span>
-<span class="fc" id="L202">        checkEq(null, s.resolve(&quot;nope&quot;, &quot;anon&quot;));</span>
-<span class="fc" id="L203">        System.out.println(&quot;CapstoneUrlShortener ok&quot;);</span>
-<span class="fc" id="L204">    }</span>
+<span class="fc" id="L199">        UrlShortener s = new UrlShortener(() -&gt; 1_700_000_100_000L, 4, 100, 5, 1.0);</span>
+<span class="fc" id="L200">        String code = s.shorten(&quot;c1&quot;, &quot;https://example.com/a/very/long/path&quot;, null, false);</span>
+<span class="fc" id="L201">        Redirect r = s.resolve(code, &quot;anon&quot;);</span>
+<span class="fc" id="L202">        checkEq(302, r.status);</span>
+<span class="fc" id="L203">        checkEq(null, s.resolve(&quot;nope&quot;, &quot;anon&quot;));</span>
+<span class="fc" id="L204">        System.out.println(&quot;CapstoneUrlShortener ok&quot;);</span>
+<span class="fc" id="L205">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

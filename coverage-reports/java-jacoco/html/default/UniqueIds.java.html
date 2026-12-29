@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UniqueIds.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">UniqueIds.java</span></div><h1>UniqueIds.java</h1><pre class="source lang-java linenums">import java.util.function.LongSupplier;
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UniqueIds.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">system-design-concepts</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">UniqueIds.java</span></div><h1>UniqueIds.java</h1><pre class="source lang-java linenums">import java.util.function.LongSupplier;
 
 /**
  * Snowflake-style unique ids: 41-bit timestamp, 10-bit machine id, 12-bit sequence.
@@ -55,48 +55,49 @@
 <span class="fc bfc" id="L55" title="All 2 branches covered.">            if (now &lt; lastMs) {</span>
 <span class="fc" id="L56">                throw new ClockMovedBackwardsException(&quot;clock moved back by &quot; + (lastMs - now) + &quot; ms&quot;);</span>
             }
-<span class="fc bfc" id="L58" title="All 2 branches covered.">            if (now == lastMs) {</span>
-<span class="fc" id="L59">                sequence = (sequence + 1) &amp; MAX_SEQUENCE;</span>
-<span class="fc bfc" id="L60" title="All 2 branches covered.">                if (sequence == 0) {</span>
-<span class="fc bfc" id="L61" title="All 2 branches covered.">                    while (now &lt;= lastMs) {</span>
-<span class="fc" id="L62">                        sleeper.run();</span>
-<span class="fc" id="L63">                        now = clockMs.getAsLong();</span>
+<span class="fc" id="L58">            long next = 0;</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">            if (now == lastMs) {</span>
+<span class="fc" id="L60">                next = (sequence + 1) &amp; MAX_SEQUENCE;</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">                if (next == 0) {</span>
+<span class="fc bfc" id="L62" title="All 2 branches covered.">                    while (now &lt;= lastMs) {</span>
+<span class="fc" id="L63">                        sleeper.run();</span>
+<span class="fc" id="L64">                        now = clockMs.getAsLong();</span>
                     }
                 }
-            } else {
-<span class="fc" id="L67">                sequence = 0;</span>
             }
-<span class="fc" id="L69">            lastMs = now;</span>
-<span class="fc" id="L70">            long offset = now - epochMs;</span>
-<span class="fc bfc" id="L71" title="All 4 branches covered.">            if (offset &lt; 0 || offset &gt; MAX_TIMESTAMP) {</span>
-<span class="fc" id="L72">                throw new IllegalArgumentException(&quot;timestamp outside the 41-bit range for this epoch&quot;);</span>
+            // only now: if the wait is interrupted, the old state still blocks reused ids
+<span class="fc" id="L69">            sequence = next;</span>
+<span class="fc" id="L70">            lastMs = now;</span>
+<span class="fc" id="L71">            long offset = now - epochMs;</span>
+<span class="fc bfc" id="L72" title="All 4 branches covered.">            if (offset &lt; 0 || offset &gt; MAX_TIMESTAMP) {</span>
+<span class="fc" id="L73">                throw new IllegalArgumentException(&quot;timestamp outside the 41-bit range for this epoch&quot;);</span>
             }
-<span class="fc" id="L74">            return (offset &lt;&lt; (MACHINE_BITS + SEQUENCE_BITS)) | (machineId &lt;&lt; SEQUENCE_BITS) | sequence;</span>
+<span class="fc" id="L75">            return (offset &lt;&lt; (MACHINE_BITS + SEQUENCE_BITS)) | (machineId &lt;&lt; SEQUENCE_BITS) | sequence;</span>
         }
     }
 
     public static Decoded decode(long id, long epochMs) {
-<span class="fc" id="L79">        long seq = id &amp; MAX_SEQUENCE;</span>
-<span class="fc" id="L80">        long machine = (id &gt;&gt; SEQUENCE_BITS) &amp; MAX_MACHINE;</span>
-<span class="fc" id="L81">        long offset = id &gt;&gt; (SEQUENCE_BITS + MACHINE_BITS);</span>
-<span class="fc" id="L82">        return new Decoded(offset + epochMs, machine, seq);</span>
+<span class="fc" id="L80">        long seq = id &amp; MAX_SEQUENCE;</span>
+<span class="fc" id="L81">        long machine = (id &gt;&gt; SEQUENCE_BITS) &amp; MAX_MACHINE;</span>
+<span class="fc" id="L82">        long offset = id &gt;&gt; (SEQUENCE_BITS + MACHINE_BITS);</span>
+<span class="fc" id="L83">        return new Decoded(offset + epochMs, machine, seq);</span>
     }
 
     public static Decoded decode(long id) {
-<span class="fc" id="L86">        return decode(id, DEFAULT_EPOCH_MS);</span>
+<span class="fc" id="L87">        return decode(id, DEFAULT_EPOCH_MS);</span>
     }
 
     static void expectEquals(long expected, long actual) {
-<span class="fc bfc" id="L90" title="All 2 branches covered.">        if (expected != actual) throw new AssertionError(&quot;expected &quot; + expected + &quot; but was &quot; + actual);</span>
-<span class="fc" id="L91">    }</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">        if (expected != actual) throw new AssertionError(&quot;expected &quot; + expected + &quot; but was &quot; + actual);</span>
+<span class="fc" id="L92">    }</span>
 
     public static void main(String[] a) {
-<span class="fc" id="L94">        long[] t = {DEFAULT_EPOCH_MS + 5};</span>
-<span class="fc" id="L95">        SnowflakeGenerator g = new SnowflakeGenerator(7, () -&gt; t[0]);</span>
-<span class="fc" id="L96">        long x = g.nextId(), y = g.nextId();</span>
-<span class="fc" id="L97">        expectEquals(1L, y - x);</span>
-<span class="fc" id="L98">        expectEquals(7L, decode(x).machineId);</span>
-<span class="fc" id="L99">        System.out.println(&quot;UniqueIds ok&quot;);</span>
-<span class="fc" id="L100">    }</span>
+<span class="fc" id="L95">        long[] t = {DEFAULT_EPOCH_MS + 5};</span>
+<span class="fc" id="L96">        SnowflakeGenerator g = new SnowflakeGenerator(7, () -&gt; t[0]);</span>
+<span class="fc" id="L97">        long x = g.nextId(), y = g.nextId();</span>
+<span class="fc" id="L98">        expectEquals(1L, y - x);</span>
+<span class="fc" id="L99">        expectEquals(7L, decode(x).machineId);</span>
+<span class="fc" id="L100">        System.out.println(&quot;UniqueIds ok&quot;);</span>
+<span class="fc" id="L101">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

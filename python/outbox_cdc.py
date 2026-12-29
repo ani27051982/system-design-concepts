@@ -49,35 +49,38 @@ class Database:
 
 
 class Transaction:
+    """Stages only its own new rows, so transactions that overlap (or a relay
+    that marks a row sent meanwhile) cannot overwrite each other's work."""
+
     def __init__(self, db: Database) -> None:
         self.db = db
         self._orders: Dict[str, Dict[str, Any]] = {}
         self._outbox: List[Dict[str, Any]] = []
 
     def __enter__(self) -> "Transaction":
-        self._orders = {k: dict(v) for k, v in self.db.orders.items()}
-        self._outbox = [dict(r) for r in self.db.outbox]
-        self._counter = self.db._next_event_id
         return self
 
+    def _check_new(self, order_id: str) -> None:
+        if order_id in self.db.orders:
+            raise ValueError("duplicate order " + order_id)
+
     def insert_order(self, order_id: str, total: int) -> None:
+        self._check_new(order_id)
         if order_id in self._orders:
             raise ValueError("duplicate order " + order_id)
         self._orders[order_id] = {"id": order_id, "total": total}
 
-    def add_outbox(self, event_type: str, payload: Dict[str, Any]) -> int:
-        eid = self._counter
-        self._counter += 1
-        self._outbox.append({"id": eid, "type": event_type,
-                             "payload": dict(payload), "sent": False})
-        return eid
+    def add_outbox(self, event_type: str, payload: Dict[str, Any]) -> None:
+        self._outbox.append({"type": event_type, "payload": dict(payload), "sent": False})
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
-        if exc_type is None:  # commit: swap in the staged copies
-            self.db.orders = self._orders
-            self.db.outbox = self._outbox
-            self.db._next_event_id = self._counter
-        return False  # rollback = discard staged copies; re-raise errors
+        if exc_type is None:  # commit: check the unique key again, then add everything
+            for order_id in self._orders:
+                self._check_new(order_id)
+            self.db.orders.update(self._orders)
+            for row in self._outbox:
+                self.db.outbox.append({"id": self.db.next_event_id(), **row})
+        return False  # rollback = discard the staged rows; re-raise errors
 
 
 def place_order(db: Database, order_id: str, total: int,

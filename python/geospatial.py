@@ -27,6 +27,18 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(h))
 
 
+def _circle_reach(lat: float, radius_km: float) -> Tuple[float, float]:
+    """How many degrees of latitude and longitude the circle reaches from its center.
+
+    The widest point of the circle lies nearer to the pole than the center, where
+    a degree of longitude is shorter, so dividing by cos(lat) alone is too little.
+    """
+    angle = radius_km / EARTH_RADIUS_KM
+    if abs(math.radians(lat)) + angle >= math.pi / 2:
+        return math.degrees(angle), 360.0  # the circle contains a pole
+    return math.degrees(angle), math.degrees(math.asin(math.sin(angle) / math.cos(math.radians(lat))))
+
+
 def geohash_encode(lat: float, lon: float, precision: int = 9) -> str:
     lat_lo, lat_hi, lon_lo, lon_hi = -90.0, 90.0, -180.0, 180.0
     out, bits, ch, even = [], 0, 0, True
@@ -114,13 +126,12 @@ class GeohashIndex:
 
     def radius_search(self, lat: float, lon: float, radius_km: float) -> List[Tuple[str, float]]:
         """Candidates from the cell + 8 neighbors, filtered by true distance.
-        Valid when radius_km <= the cell's smaller dimension (checked)."""
-        lat_lo, lat_hi, lon_lo, lon_hi = geohash_bounds(geohash_encode(lat, lon, self.precision))
-        min_cell_km = min((lat_hi - lat_lo) * 111.0,
-                          (lon_hi - lon_lo) * 111.0 * math.cos(math.radians(max(abs(lat_lo), abs(lat_hi)))))
-        if radius_km > min_cell_km:
-            raise ValueError("radius larger than a cell; use a lower precision index")
+        Valid while the circle reaches at most one cell further in each direction (checked)."""
         center = geohash_encode(lat, lon, self.precision)
+        lat_lo, lat_hi, lon_lo, lon_hi = geohash_bounds(center)
+        dlat, dlon = _circle_reach(lat, radius_km)
+        if dlat > lat_hi - lat_lo or dlon > lon_hi - lon_lo:
+            raise ValueError("radius larger than a cell; use a lower precision index")
         found = []
         for cell in [center] + geohash_neighbors(center):
             for pid, plat, plon in self.cells.get(cell, []):

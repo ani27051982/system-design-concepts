@@ -73,6 +73,12 @@ class CircuitBreaker:
             if fallback is not None:
                 return fallback()
             raise
+        except BaseException:
+            # cancelled or interrupted: no verdict on the dependency, but the probe
+            # slot must be given back or the breaker would reject calls for ever
+            if is_probe:
+                self._probes_in_flight = max(0, self._probes_in_flight - 1)
+            raise
         if is_probe:
             self._state = CLOSED
             self._probes_in_flight = 0

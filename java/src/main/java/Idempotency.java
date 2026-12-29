@@ -27,7 +27,7 @@ public class Idempotency {
         volatile long created;
         final CountDownLatch done = new CountDownLatch(1);
         volatile String result;
-        volatile RuntimeException error;
+        volatile Throwable error; // a RuntimeException or an Error
 
         Record(String bodyHash, long created) {
             this.bodyHash = bodyHash;
@@ -94,13 +94,13 @@ public class Idempotency {
                 throw new IllegalStateException(e);
             }
             if (rec.error != null) {
-                throw rec.error;
+                throw unchecked(rec.error);
             }
             return rec.result;
         }
         try {
             rec.result = operation.get();
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) { // an Error too, or the waiters would wait for ever
             rec.error = e;
             synchronized (this) {
                 records.remove(key); // failures are not cached; the client may retry
@@ -111,6 +111,13 @@ public class Idempotency {
         rec.created = clock.getAsLong();
         rec.done.countDown();
         return rec.result;
+    }
+
+    private static RuntimeException unchecked(Throwable t) {
+        if (t instanceof Error) {
+            throw (Error) t;
+        }
+        return (RuntimeException) t;
     }
 
     public synchronized int size() {

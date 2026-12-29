@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Scalability.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Scalability.java</span></div><h1>Scalability.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Scalability.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">system-design-concepts</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Scalability.java</span></div><h1>Scalability.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -100,32 +100,33 @@ import java.util.Map;
                 }
             }
 <span class="fc" id="L102">            List&lt;String&gt; names = new ArrayList&lt;&gt;(servers.keySet());</span>
-<span class="fc" id="L103">            String name = names.get(rr % names.size());</span>
-<span class="fc" id="L104">            rr++;</span>
-<span class="fc bfc" id="L105" title="All 2 branches covered.">            if (!shared) {</span>
-<span class="fc" id="L106">                pins.put(session, name);</span>
+            // floorMod: rr turns negative after 2^31 requests, and % would then give a negative index
+<span class="fc" id="L104">            String name = names.get(Math.floorMod(rr, names.size()));</span>
+<span class="fc" id="L105">            rr++;</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">            if (!shared) {</span>
+<span class="fc" id="L107">                pins.put(session, name);</span>
             }
-<span class="fc" id="L108">            return servers.get(name);</span>
+<span class="fc" id="L109">            return servers.get(name);</span>
         }
 
         public String addToCart(String session, String item) {
-<span class="fc" id="L112">            AppServer s = route(session);</span>
-<span class="fc" id="L113">            s.addToCart(session, item);</span>
-<span class="fc" id="L114">            return s.name;</span>
+<span class="fc" id="L113">            AppServer s = route(session);</span>
+<span class="fc" id="L114">            s.addToCart(session, item);</span>
+<span class="fc" id="L115">            return s.name;</span>
         }
 
         public List&lt;String&gt; getCart(String session) {
-<span class="fc" id="L118">            return route(session).getCart(session);</span>
+<span class="fc" id="L119">            return route(session).getCart(session);</span>
         }
     }
 
     public static void main(String[] a) {
-<span class="fc" id="L123">        Cluster c = new Cluster(true);</span>
-<span class="fc" id="L124">        String first = c.addInstance();</span>
-<span class="fc" id="L125">        c.addToCart(&quot;s1&quot;, &quot;book&quot;);</span>
-<span class="fc" id="L126">        c.addInstance();</span>
-<span class="fc" id="L127">        c.killInstance(first);</span>
-<span class="fc" id="L128">        System.out.println(&quot;Scalability ok: cart after killing &quot; + first + &quot; = &quot; + c.getCart(&quot;s1&quot;));</span>
-<span class="fc" id="L129">    }</span>
+<span class="fc" id="L124">        Cluster c = new Cluster(true);</span>
+<span class="fc" id="L125">        String first = c.addInstance();</span>
+<span class="fc" id="L126">        c.addToCart(&quot;s1&quot;, &quot;book&quot;);</span>
+<span class="fc" id="L127">        c.addInstance();</span>
+<span class="fc" id="L128">        c.killInstance(first);</span>
+<span class="fc" id="L129">        System.out.println(&quot;Scalability ok: cart after killing &quot; + first + &quot; = &quot; + c.getCart(&quot;s1&quot;));</span>
+<span class="fc" id="L130">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

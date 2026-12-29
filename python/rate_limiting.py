@@ -24,9 +24,9 @@ class TokenBucket:
         self._last = clock()
 
     def _refill(self) -> None:
-        now = self._clock()
-        elapsed = max(0.0, now - self._last)
-        self._tokens = min(self.capacity, self._tokens + elapsed * self.refill_rate)
+        # A clock that steps back must not refill the same second twice, so _last never goes back.
+        now = max(self._clock(), self._last)
+        self._tokens = min(self.capacity, self._tokens + (now - self._last) * self.refill_rate)
         self._last = now
 
     def allow(self, cost: float = 1.0) -> bool:
@@ -55,7 +55,7 @@ class SlidingWindowLog:
 
     def allow(self) -> bool:
         now = self._clock()
-        # An entry at time t covers (t, t + window]; at exactly t + window it has expired.
+        # An entry at time t covers [t, t + window); at exactly t + window it has expired.
         while self._log and self._log[0] <= now - self.window:
             self._log.popleft()
         if len(self._log) < self.limit:

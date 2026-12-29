@@ -1,6 +1,6 @@
 # 21. Unique ID Generation (Snowflake)
 
-Many machines need to mint ids without calling a central counter on every write. A Snowflake-style id packs a 41-bit millisecond timestamp (since a custom epoch), a 10-bit machine id and a 12-bit per-millisecond sequence into 64 bits. Ids are unique across machines, sort roughly by creation time, and one machine can issue 4096 ids per millisecond. The generator waits for the next millisecond when the sequence overflows and refuses to issue ids if the clock moves backwards, since that could duplicate an id.
+Many machines need to mint ids without calling a central counter on every write. A Snowflake-style id packs a 41-bit millisecond timestamp (since a custom epoch), a 10-bit machine id and a 12-bit per-millisecond sequence into 64 bits. Ids are unique across machines, sort roughly by creation time, and one machine can issue 4096 ids per millisecond. The generator waits for the next millisecond when the sequence overflows and refuses to issue ids if the clock moves backwards, since that could duplicate an id. If the wait is interrupted, the old state must stay: a sequence that has already wrapped to 0 would hand out old ids again.
 
 ```mermaid
 flowchart TD

@@ -1,6 +1,6 @@
 # 18. Consensus: Raft-Style Leader Election
 
-Consensus lets a cluster agree on a single leader even when nodes fail or messages are delayed. In Raft, time is divided into terms; a node votes at most once per term, only for a candidate whose log is at least as up-to-date as its own, and a candidate needs votes from a majority of the whole cluster. Any node that sees a higher term adopts it and steps down, so a stale leader cannot linger.
+Consensus lets a cluster agree on a single leader even when nodes fail or messages are delayed. In Raft, time is divided into terms; a node votes at most once per term, only for a candidate whose log is at least as up-to-date as its own, and a candidate needs votes from a majority of the whole cluster. Any node that sees a higher term adopts it and steps down, so a stale leader cannot linger. It must also stop its round of heartbeats at that moment: sent with the new term, they would make followers, and even the real leader, believe it.
 
 ```mermaid
 sequenceDiagram

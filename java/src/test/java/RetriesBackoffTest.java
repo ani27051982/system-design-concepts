@@ -212,4 +212,14 @@ class RetriesBackoffTest {
     void outerClassInstantiable() {
         assertNotNull(new RetriesBackoff());
     }
+
+    @Test
+    void tenSuccessesAtTenPercentPayForExactlyOneRetry() {
+        RetriesBackoff.RetryBudget budget = new RetriesBackoff.RetryBudget(0.1, 0, 10);
+        for (int i = 0; i < 9; i++) budget.recordSuccess();
+        assertFalse(budget.trySpend());
+        budget.recordSuccess();
+        assertTrue(budget.trySpend());
+        assertFalse(budget.trySpend());
+    }
 }

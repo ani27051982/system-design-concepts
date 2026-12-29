@@ -8,9 +8,10 @@ Redis layout per lock name:
   lock:<name>        value "<owner>:<token>", set with SET NX PX <ttl>  (the lease)
   lock:<name>:token  INCR counter (the fencing token; never expires)
 
-Acquire runs as one Lua script (SET NX PX, then INCR only if the SET won) so a
-loser cannot burn a token and two racing acquirers cannot receive tokens out of
-order. Release and renew are compare-and-delete / compare-and-PEXPIRE scripts,
+Acquire runs as one Lua script (if the lease key is free: INCR the counter, then
+SET the lease with the new token) so a loser cannot burn a token and two racing
+acquirers cannot receive tokens out of order. In Redis Cluster both keys would
+have to live in one hash slot, for example with the prefix "lock:{<name>}". Release and renew are compare-and-delete / compare-and-PEXPIRE scripts,
 so a client whose lease expired can never delete or extend someone else's lease.
 
 Caveat (same as the in-memory version): this is a single Redis node. A failover
@@ -82,6 +83,8 @@ class RedisLockService:
 
     def renew(self, lease: Lease, ttl_ms: Optional[int] = None) -> bool:
         ttl_ms = self._ttl if ttl_ms is None else ttl_ms
+        if ttl_ms <= 0:
+            raise ValueError("ttl must be positive")  # PEXPIRE with 0 would delete the lease
         return bool(self._renew(keys=[self._key(lease.name)],
                                 args=[self._value(lease), ttl_ms]))
 

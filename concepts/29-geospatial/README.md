@@ -14,6 +14,7 @@ flowchart TD
 
 ## Tradeoffs
 - Geohash cells are rectangles whose size varies with latitude; precision must match the radius.
+- The circle's widest point lies nearer to the pole than its center, so "radius smaller than the cell" has to be checked there; larger circles are refused here.
 - Neighbor scanning fixes edge misses but multiplies candidates by about 9.
 - Quadtrees adapt to dense areas but are harder to store in a plain key-value index.
 - The final distance filter is required: cells over-cover the circle.

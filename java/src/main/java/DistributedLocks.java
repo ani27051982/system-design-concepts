@@ -42,7 +42,7 @@ public class DistributedLocks {
             return (l != null && clock.getAsLong() < l.expiresAt) ? l : null;
         }
 
-        /** Returns a new lease, or null if another owner holds a live lease. */
+        /** Returns a new lease, or null while a live lease exists (your own included). */
         public synchronized Lease acquire(String name, String owner, long ttl) {
             if (live(name) != null) return null;
             if (ttl <= 0) throw new IllegalArgumentException("ttl must be positive");

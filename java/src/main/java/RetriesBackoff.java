@@ -64,8 +64,9 @@ public class RetriesBackoff {
         }
 
         public boolean trySpend() {
-            if (tokens >= 1.0) {
-                tokens -= 1.0;
+            // ten successes at ratio 0.1 add up to 0.9999999999999999, not to 1.0
+            if (tokens >= 1.0 - 1e-9) {
+                tokens = Math.max(0.0, tokens - 1.0);
                 return true;
             }
             return false;

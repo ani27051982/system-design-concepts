@@ -110,7 +110,8 @@ public class Observability {
             if (p <= 0 || p > 100) throw new IllegalArgumentException("p must be in (0, 100]");
             List<Double> sorted = new ArrayList<>(samples);
             Collections.sort(sorted);
-            int rank = (int) Math.ceil(p * sorted.size() / 100.0);
+            // 16.1% of 1000 samples is computed as 161.00000000000003: do not round that up to 162
+            int rank = (int) Math.ceil(p * sorted.size() / 100.0 - 1e-9);
             return sorted.get(Math.max(rank, 1) - 1);
         }
     }

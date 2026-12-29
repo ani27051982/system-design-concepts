@@ -85,6 +85,12 @@ public class Caching {
             }
         }
 
+        /** The stored value (null if absent), even if expired, without touching its recency. */
+        public V peek(K key) {
+            Entry<V> e = data.get(key);
+            return e == null ? null : e.value;
+        }
+
         public List<K> keys() { return new ArrayList<>(data.keySet()); }
 
         public int size() { return data.size(); }
@@ -176,7 +182,8 @@ public class Caching {
         public int flush() {
             int n = 0;
             for (K key : new ArrayList<>(dirty)) {
-                V v = cache.get(key); // dirty keys are always resident (eviction cleans them)
+                // peek, not get: a flush is not a use, so it must not change what is evicted next
+                V v = cache.peek(key); // dirty keys are always resident (eviction cleans them)
                 store.put(key, v);
                 storeWrites++;
                 n++;

@@ -180,4 +180,16 @@ class UniqueIdsTest {
         }
         assertTrue(bos.toString().contains("UniqueIds ok"));
     }
+
+    @Test
+    void interruptedWaitDoesNotLeadToAnIdTwice() {
+        long[] t = {UniqueIds.DEFAULT_EPOCH_MS + 1};
+        UniqueIds.SnowflakeGenerator g = new UniqueIds.SnowflakeGenerator(1, () -> t[0], UniqueIds.DEFAULT_EPOCH_MS,
+            () -> { throw new IllegalStateException("shutting down"); });
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        for (int i = 0; i < 4096; i++) ids.add(g.nextId());
+        for (int i = 0; i < 2; i++) assertThrows(IllegalStateException.class, g::nextId);
+        t[0]++;
+        assertTrue(ids.add(g.nextId()));
+    }
 }

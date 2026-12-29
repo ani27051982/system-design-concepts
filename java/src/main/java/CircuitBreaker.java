@@ -94,6 +94,13 @@ public class CircuitBreaker {
                 return fallback.get();
             }
             throw e;
+        } catch (Error e) {
+            // no verdict on the dependency, but the probe slot must be given back
+            // or the breaker would reject calls for ever
+            if (probe) {
+                probesInFlight = Math.max(0, probesInFlight - 1);
+            }
+            throw e;
         }
         if (probe) {
             state = State.CLOSED;

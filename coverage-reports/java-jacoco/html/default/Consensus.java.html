@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Consensus.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">JaCoCo Coverage Report</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Consensus.java</span></div><h1>Consensus.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Consensus.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">system-design-concepts</a> &gt; <a href="index.source.html" class="el_package">default</a> &gt; <span class="el_source">Consensus.java</span></div><h1>Consensus.java</h1><pre class="source lang-java linenums">import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -111,34 +111,43 @@ import java.util.Set;
 <span class="fc" id="L111">            return false;</span>
         }
 
+        /**
+         * The leader contacts reachable peers; returns how many accepted. It stops as soon as a
+         * reply carries a higher term: from then on it is a follower, and a heartbeat in the new
+         * term could depose the real leader.
+         */
         public int heartbeat(String leaderId) {
-<span class="fc" id="L115">            Node leader = nodes.get(leaderId);</span>
-<span class="fc" id="L116">            int accepted = 0;</span>
-<span class="fc bfc" id="L117" title="All 2 branches covered.">            for (Node peer : nodes.values()) {</span>
-<span class="fc bfc" id="L118" title="All 4 branches covered.">                if (peer == leader || !reachable(leaderId, peer.id)) continue;</span>
-<span class="fc bfc" id="L119" title="All 2 branches covered.">                if (peer.onHeartbeat(leader.currentTerm, leaderId)) accepted++;</span>
-<span class="fc" id="L120">                else leader.observeTerm(peer.currentTerm);</span>
-<span class="fc" id="L121">            }</span>
-<span class="fc" id="L122">            return accepted;</span>
+<span class="fc" id="L120">            Node leader = nodes.get(leaderId);</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">            if (leader.state != State.LEADER) throw new IllegalStateException(leaderId + &quot; is not a leader&quot;);</span>
+<span class="fc" id="L122">            int accepted = 0;</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">            for (Node peer : nodes.values()) {</span>
+<span class="fc bfc" id="L124" title="All 4 branches covered.">                if (peer == leader || !reachable(leaderId, peer.id)) continue;</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">                if (!peer.onHeartbeat(leader.currentTerm, leaderId)) {</span>
+<span class="fc" id="L126">                    leader.observeTerm(peer.currentTerm);</span>
+<span class="fc" id="L127">                    break;</span>
+                }
+<span class="fc" id="L129">                accepted++;</span>
+<span class="fc" id="L130">            }</span>
+<span class="fc" id="L131">            return accepted;</span>
         }
 
         public List&lt;String&gt; leaders() {
-<span class="fc" id="L126">            List&lt;String&gt; out = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L127" title="All 4 branches covered.">            for (Node n : nodes.values()) if (n.state == State.LEADER) out.add(n.id);</span>
-<span class="fc" id="L128">            return out;</span>
+<span class="fc" id="L135">            List&lt;String&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L136" title="All 4 branches covered.">            for (Node n : nodes.values()) if (n.state == State.LEADER) out.add(n.id);</span>
+<span class="fc" id="L137">            return out;</span>
         }
     }
 
     static void check(boolean ok) {
-<span class="fc bfc" id="L133" title="All 2 branches covered.">        if (!ok) {</span>
-<span class="fc" id="L134">            throw new IllegalStateException(&quot;self-check failed&quot;);</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        if (!ok) {</span>
+<span class="fc" id="L143">            throw new IllegalStateException(&quot;self-check failed&quot;);</span>
         }
-<span class="fc" id="L136">    }</span>
+<span class="fc" id="L145">    }</span>
 
     public static void main(String[] a) {
-<span class="fc" id="L139">        Cluster c = new Cluster(new Node(&quot;a&quot;), new Node(&quot;b&quot;), new Node(&quot;c&quot;));</span>
-<span class="fc" id="L140">        check(c.elect(&quot;a&quot;) &amp; c.leaders().equals(List.of(&quot;a&quot;)));</span>
-<span class="fc" id="L141">        System.out.println(&quot;Consensus ok&quot;);</span>
-<span class="fc" id="L142">    }</span>
+<span class="fc" id="L148">        Cluster c = new Cluster(new Node(&quot;a&quot;), new Node(&quot;b&quot;), new Node(&quot;c&quot;));</span>
+<span class="fc" id="L149">        check(c.elect(&quot;a&quot;) &amp; c.leaders().equals(List.of(&quot;a&quot;)));</span>
+<span class="fc" id="L150">        System.out.println(&quot;Consensus ok&quot;);</span>
+<span class="fc" id="L151">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

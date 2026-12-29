@@ -47,9 +47,16 @@ public class Saga {
     private final List<Step> steps;
     private final Set<String> doneActions = new HashSet<>();
     private final Set<String> doneComps = new HashSet<>();
+    private String failedStep; // null until a step fails
+    private List<String> completedBeforeFailure;
 
     public Saga(String sagaId, List<Step> steps) {
         if (steps.isEmpty()) throw new IllegalArgumentException("a saga needs at least one step");
+        Set<String> names = new HashSet<>();
+        for (Step s : steps) names.add(s.name);
+        if (names.size() != steps.size()) {
+            throw new IllegalArgumentException("step names must be unique"); // they are the idempotency keys
+        }
         this.sagaId = sagaId;
         this.steps = new ArrayList<>(steps);
     }
@@ -61,20 +68,31 @@ public class Saga {
         done.add(key);
     }
 
+    /**
+     * Runs the steps. A saga that failed stays failed: its completed steps have been undone, so
+     * calling run() again never goes forward, it only retries compensations that did not succeed.
+     */
     public Result run() {
+        if (failedStep != null) return undo();
         List<String> completed = new ArrayList<>();
         for (Step s : steps) {
             try {
                 runOnce(s, s.action, doneActions);
             } catch (RuntimeException e) {
-                List<String> compensated = new ArrayList<>();
-                Map<String, String> errors = new LinkedHashMap<>();
-                compensate(completed, compensated, errors);
-                return new Result(false, completed, s.name, compensated, errors);
+                failedStep = s.name;
+                completedBeforeFailure = completed;
+                return undo();
             }
             completed.add(s.name);
         }
         return new Result(true, completed, null, new ArrayList<>(), new LinkedHashMap<>());
+    }
+
+    private Result undo() {
+        List<String> compensated = new ArrayList<>();
+        Map<String, String> errors = new LinkedHashMap<>();
+        compensate(completedBeforeFailure, compensated, errors);
+        return new Result(false, new ArrayList<>(completedBeforeFailure), failedStep, compensated, errors);
     }
 
     private void compensate(List<String> completed, List<String> compensated, Map<String, String> errors) {

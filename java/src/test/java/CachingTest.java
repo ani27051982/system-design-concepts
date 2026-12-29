@@ -219,4 +219,15 @@ class CachingTest {
         assertEquals(Integer.valueOf(9), store.get("s"));
         assertTrue(wb.dirty.contains("d"));
     }
+
+    @Test
+    void flushDoesNotChangeWhatIsEvictedNext() {
+        java.util.Map<String, Integer> store = new java.util.HashMap<>();
+        Caching.WriteBack<String, Integer> wb = new Caching.WriteBack<>(2, store);
+        wb.put("old", 1);
+        wb.cache.put("new", 2); // clean, and used later than "old"
+        assertEquals(1, wb.flush());
+        assertEquals(java.util.List.of("old", "new"), wb.cache.keys());
+        assertNull(wb.cache.peek("absent"));
+    }
 }

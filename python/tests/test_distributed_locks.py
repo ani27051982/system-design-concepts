@@ -105,3 +105,10 @@ def test_invalid_ttl_rejected():
     c, svc = make()
     with pytest.raises(ValueError):
         svc.acquire("L", "A", ttl=0)
+
+
+def test_renew_rejects_a_lease_time_that_is_not_positive():
+    svc = LockService(clock=lambda: 0.0)
+    lease = svc.acquire("job", "A")
+    with pytest.raises(ValueError):
+        svc.renew(lease, ttl=0)

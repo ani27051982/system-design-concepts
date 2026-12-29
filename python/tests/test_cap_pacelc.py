@@ -106,3 +106,11 @@ def test_invalid_configuration():
         QuorumStore(3, 1, 0)
     with pytest.raises(ValueError):
         QuorumStore(0, 1, 1)
+
+
+def test_one_replica_named_twice_is_not_a_quorum():
+    s = QuorumStore(3, 2, 2)
+    with pytest.raises(QuorumError):
+        s.write("k", "v", targets=[0, 0])
+    with pytest.raises(QuorumError):
+        s.read("k", targets=[1, 1])

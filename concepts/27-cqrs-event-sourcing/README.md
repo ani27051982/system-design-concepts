@@ -29,7 +29,7 @@ flowchart LR
 - Discuss eventual consistency of the read model and how the UI copes.
 
 ## In the wild
-Event stores such as EventStoreDB and the Axon framework are built around this model, and the pattern is common in financial ledgers.
+Event stores such as EventStoreDB (now KurrentDB) and the Axon framework are built around this model, and the pattern is common in financial ledgers.
 
 ## Code
 - [python/cqrs_event_sourcing.py](../../python/cqrs_event_sourcing.py)

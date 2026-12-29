@@ -1,3 +1,6 @@
+import math
+import random
+
 import pytest
 
 import geospatial as g
@@ -120,3 +123,33 @@ def test_quadtree_inserts_land_in_every_quadrant():
         assert qt.insert(pid, lat, lon)
     assert len(qt.query_box(6, 6, 10, 10)) == 1
     assert len(qt.query_box(0, 0, 10, 10)) == 4
+
+
+def test_radius_search_misses_nothing_near_the_limit_at_high_latitudes():
+    rng = random.Random(7)
+    for lat in (0.0, 45.0, 66.5, 78.0, 85.0):
+        lon = rng.uniform(-179, 179)
+        idx = g.GeohashIndex(4)
+        cell = g.geohash_bounds(g.geohash_encode(lat, lon, 4))
+        radius = (cell[3] - cell[2]) * 111.195 * math.cos(math.radians(lat)) * 0.97
+        radius = min(radius, (cell[1] - cell[0]) * 111.0)
+        for i in range(500):
+            angle = rng.uniform(0, 2 * math.pi)
+            d = radius * 0.999 / g.EARTH_RADIUS_KM
+            p1 = math.radians(lat)
+            p2 = math.asin(math.sin(p1) * math.cos(d) + math.cos(p1) * math.sin(d) * math.cos(angle))
+            dl = math.atan2(math.sin(angle) * math.sin(d) * math.cos(p1),
+                            math.cos(d) - math.sin(p1) * math.sin(p2))
+            idx.add(str(i), math.degrees(p2), math.degrees(dl) + lon)
+        assert len(idx.radius_search(lat, lon, radius)) == 500
+
+
+def test_radius_that_reaches_past_the_neighbor_cells_is_rejected():
+    # 45 degree cells: near 44.57 north this circle reaches 45.4 degrees east and west
+    with pytest.raises(ValueError):
+        g.GeohashIndex(1).radius_search(44.57, -45.18, 3531.6)
+
+
+def test_radius_that_contains_a_pole_is_rejected():
+    with pytest.raises(ValueError):
+        g.GeohashIndex(3).radius_search(89.9, 10.0, 50.0)
